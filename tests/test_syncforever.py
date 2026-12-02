@@ -373,7 +373,11 @@ class DetectionTests(Base):
             command = [str(fake), "30"]
         if not source.exists():
             self.skipTest("no harmless program available to stand in for the game")
-        shutil.copy2(source, fake)
+        try:
+            shutil.copyfile(source, fake)
+            os.chmod(fake, stat.S_IRWXU)
+        except OSError:
+            self.skipTest("the stand-in program could not be copied on this PC")
         self.assertIsNone(cs.find_game_process(game), "nothing is running yet")
         try:
             proc = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
