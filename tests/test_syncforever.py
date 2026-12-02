@@ -802,6 +802,190 @@ class SyncTests(Base):
         self.assertEqual(tree(b.game), {})
 
 
+# ====================================================================== choosing what to sync
+
+class ChoiceTests(Base):
+    BINDS, ADDON, BLIZZ, ENABLED = (ACCOUNT + "/bindings-cache.wtf", SAVED + "/Bartender.lua",
+                                    SAVED + "/Blizzard_EditMode.lua", ACCOUNT + "/Realm/Char/AddOns.txt")
+
+    def pair(self):
+        a, b = self.make_pc("A"), self.make_pc("B")
+        for pc in (a, b):
+            pc.write(self.BLIZZ, f"edit mode {pc.name}\n")
+            pc.write(self.ENABLED, f"Bartender: enabled on {pc.name}\n")
+            pc.write(self.BINDS, f"binds {pc.name}\n")
+        return a, b
+
+    def set(self, pc, name, value):
+        self.run_cmd(pc, "set", option=name, value=value)
+
+    def sync_both(self, a, b):
+        self.run_cmd(a, "sync")
+        self.answer("cloud")
+        self.run_cmd(b, "sync")
+        cs.CHOICE_HANDLER = self.unexpected_question
+
+    def names_in_newest_backup(self):
+        with zipfile.ZipFile(self.snapshots()[-1]) as zf:
+            return set(zf.namelist()) - {cs.MANIFEST}
+
+    def test_files_are_sorted_into_the_right_choice(self):
+        for arc, expected in (("WTF/Config.wtf", "include_config_wtf"),
+                              ("WTF/Account/X/SavedVariables/Details.lua", "include_addon_settings"),
+                              ("WTF/Account/X/Realm/Char/SavedVariables/Details.lua", "include_addon_settings"),
+                              ("WTF/Account/X/Realm/Char/AddOns.txt", "include_addon_settings"),
+                              ("WTF/Account/X/SavedVariables/Blizzard_EditMode.lua", "include_game_settings"),
+                              ("WTF/Account/X/bindings-cache.wtf", "include_game_settings"),
+                              ("WTF/Account/X/macros-cache.txt", "include_game_settings"),
+                              ("WTF/Account/X/config-cache.wtf", "include_game_settings"),
+                              ("WTF/Account/X/Realm/Char/layout-local.txt", "include_game_settings"),
+                              ("AddOns/Details/Details.toc", "include_addons")):
+            with self.subTest(arc=arc):
+                self.assertEqual(cs.category(arc), expected)
+
+    def test_addon_settings_only(self):
+        a, b = self.pair()
+        self.set(a, "game-settings", "off")
+        self.sync_both(a, b)
+        names = self.names_in_newest_backup()
+        self.assertIn(self.ADDON, names)
+        self.assertIn(self.ENABLED, names)
+        self.assertNotIn(self.BINDS, names)
+        self.assertNotIn(self.BLIZZ, names)
+        self.assertNotIn(ACCOUNT + "/macros-cache.txt", names)
+        self.assertEqual(b.read(self.ADDON), a.read(self.ADDON))
+        self.assertEqual(b.read(self.BINDS), "binds B\n", "game settings were changed although switched off")
+        self.assertEqual(b.read(self.BLIZZ), "edit mode B\n")
+        self.assertIn('"B"', b.read("WTF/Config.wtf"))
+
+    def test_game_settings_only(self):
+        a, b = self.pair()
+        self.set(a, "addon-settings", "off")
+        self.sync_both(a, b)
+        names = self.names_in_newest_backup()
+        self.assertIn(self.BINDS, names)
+        self.assertIn(self.BLIZZ, names)
+        self.assertNotIn(self.ADDON, names)
+        self.assertNotIn(self.ENABLED, names)
+        self.assertEqual(b.read(self.BINDS), "binds A\n")
+        self.assertIn('pc = "B"', b.read(self.ADDON), "addon settings were changed although switched off")
+        self.assertEqual(b.read(self.ENABLED), "Bartender: enabled on B\n")
+
+    def test_addon_installs_only(self):
+        a, b = self.pair()
+        self.set(a, "addon-files", "on")
+        self.set(a, "addon-settings", "off")
+        self.set(a, "game-settings", "off")
+        b_settings = without_status(tree(b.wtf))
+        self.sync_both(a, b)
+        self.assertTrue(all(n.startswith("AddOns/") for n in self.names_in_newest_backup()))
+        self.assertEqual(b.read("Interface/AddOns/Bartender/Bartender.lua"), "-- addon code A")
+        self.assertEqual(without_status(tree(b.wtf)), b_settings, "settings were changed although switched off")
+
+    def test_switching_a_choice_off_removes_nothing_from_any_pc(self):
+        a, b = self.pair()
+        self.sync_both(a, b)
+        before_a, before_b = without_status(tree(a.wtf)), without_status(tree(b.wtf))
+        self.set(a, "addon-settings", "off")
+        for pc in (a, b, a, b):
+            self.run_cmd(pc, "sync")
+        self.assertEqual(without_status(tree(a.wtf)), before_a)
+        self.assertEqual(without_status(tree(b.wtf)), before_b)
+        b.write(self.ADDON, "only on B now\n")
+        b.write(self.BINDS, "new binds from B\n")
+        self.run_cmd(b, "sync")
+        self.run_cmd(a, "sync")
+        self.assertEqual(a.read(self.BINDS), "new binds from B\n")
+        self.assertNotEqual(a.read(self.ADDON), "only on B now\n")
+        self.set(a, "addon-settings", "on")
+        self.run_cmd(b, "sync")
+        self.run_cmd(a, "sync")
+        self.assertEqual(a.read(self.ADDON), "only on B now\n")
+
+    def test_backup_made_without_a_kind_never_deletes_that_kind(self):
+        a, b = self.pair()
+        self.set(a, "addon-settings", "off")
+        self.run_cmd(a, "sync")                 # this backup holds no addon settings
+        self.set(a, "addon-settings", "on")      # switched back on before B has synced
+        b_addon_files = {k: v for k, v in without_status(tree(b.wtf)).items() if "SavedVariables" in k}
+        self.run_cmd(b, "sync", prefer="cloud")
+        after = {k: v for k, v in without_status(tree(b.wtf)).items() if "SavedVariables" in k}
+        self.assertEqual({k: after.get(k) for k in b_addon_files if "Blizzard_" not in k},
+                         {k: v for k, v in b_addon_files.items() if "Blizzard_" not in k},
+                         "addon settings were deleted by a backup that never contained any")
+        self.assertEqual(b.read(self.BINDS), "binds A\n")
+
+    def test_at_least_one_choice_must_stay_on(self):
+        a = self.make_pc("A")
+        self.set(a, "game-settings", "off")
+        with self.assertRaises(cs.SyncError):
+            self.set(a, "addon-settings", "off")
+        self.use(a)
+        self.assertTrue(cs.open_session()["include_addon_settings"])
+        with self.assertRaises(cs.SyncError):
+            self.set(a, "everything", "on")
+
+    def test_older_names_for_choices_still_work(self):
+        a = self.make_pc("A")
+        self.set(a, "addons", "on")
+        self.use(a)
+        self.assertTrue(cs.open_session()["include_addons"])
+
+
+class CustomFolderTests(Base):
+    def custom_pc(self, name):
+        pc = self.make_pc(name, setup=False)
+        elsewhere = self.tmp / f"elsewhere-{name}"
+        shutil.move(str(pc.game / "WTF"), str(elsewhere / "Saved" / "WTF"))
+        shutil.move(str(pc.game / "Interface" / "AddOns"), str(elsewhere / "Mods" / "AddOns"))
+        self.use(pc)
+        cs.save_setup(pc.game, "folder", self.cloud, None, name,
+                      wtf=elsewhere / "Saved" / "WTF", addons=elsewhere / "Mods" / "AddOns")
+        return pc, elsewhere
+
+    def test_sync_uses_the_chosen_folders(self):
+        a, a_else = self.custom_pc("A")
+        b, b_else = self.custom_pc("B")
+        self.run_cmd(a, "set", option="addon-files", value="on")
+        self.assertTrue((a_else / "Mods" / "AddOns" / "SyncForever" / "SyncForever.toc").is_file())
+        self.assertFalse((a.game / "Interface" / "AddOns").exists(), "the addon went to the standard folder")
+        game_a, game_b = tree(a.game), tree(b.game)
+        (a_else / "Saved" / "WTF" / "Account" / "MYACCOUNT" / "SavedVariables" / "Bartender.lua").write_text("custom A\n")
+        self.run_cmd(a, "sync")
+        self.answer("cloud")
+        self.run_cmd(b, "sync")
+        saved_b = b_else / "Saved" / "WTF" / "Account" / "MYACCOUNT" / "SavedVariables"
+        self.assertEqual((saved_b / "Bartender.lua").read_text(), "custom A\n")
+        self.assertTrue((saved_b / "SyncForever.lua").is_file(), "the status note belongs in the chosen folder")
+        self.assertEqual((b_else / "Mods" / "AddOns" / "Bartender" / "Bartender.lua").read_text(), "-- addon code A")
+        self.assertEqual(tree(a.game), game_a, "the game folder was touched although other folders were chosen")
+        self.assertEqual(tree(b.game), game_b)
+
+    def test_only_folders_named_wtf_and_addons_are_accepted(self):
+        pc = self.make_pc("A", setup=False)
+        documents = self.tmp / "Documents"
+        documents.mkdir()
+        (documents / "thesis.docx").write_text("important")
+        self.use(pc)
+        for kw in ({"wtf": documents}, {"addons": documents}, {"wtf": self.tmp / "missing" / "WTF"},
+                   {"addons": self.tmp / "missing" / "AddOns"}):
+            with self.subTest(**{k: str(v) for k, v in kw.items()}):
+                with self.assertRaises(cs.SyncError):
+                    cs.save_setup(pc.game, "folder", self.cloud, None, "A", addon=False, **kw)
+                self.assertFalse((pc.home / "config.json").exists())
+        self.assertEqual(tree(documents), {"thesis.docx": b"important"})
+
+    def test_standard_folders_need_no_setting(self):
+        pc = self.make_pc("A", setup=False)
+        self.use(pc)
+        cfg, _ = cs.save_setup(pc.game, "folder", self.cloud, None, "A", addon=False,
+                               wtf=pc.game / "WTF", addons="")
+        self.assertNotIn("wtf_dir", cfg)
+        self.assertNotIn("addons_dir", cfg)
+        self.assertEqual(cs.wtf_dir(cfg), pc.game / "WTF")
+        self.assertEqual(cs.addons_dir(cfg), pc.game / "Interface" / "AddOns")
+
+
 # ====================================================================== NAS / private cloud
 
 class FakeNAS(BaseHTTPRequestHandler):

@@ -255,8 +255,19 @@ def game_running(wow_dir):
 
 # ---------------------------------------------------------------- config
 
-SHARED_DEFAULTS = {"keep": DEFAULT_KEEP, "include_config_wtf": False, "include_addons": False}
-OPTION_NAMES = {"graphics": "include_config_wtf", "addons": "include_addons"}
+SHARED_DEFAULTS = {"keep": DEFAULT_KEEP, "include_addon_settings": True, "include_game_settings": True,
+                   "include_config_wtf": False, "include_addons": False}
+# What can be switched on and off, by the name used with the 'set' command.
+OPTION_NAMES = {"addon-settings": "include_addon_settings", "game-settings": "include_game_settings",
+                "graphics": "include_config_wtf", "addon-files": "include_addons"}
+OPTION_ALIASES = {"addons": "addon-files", "addonsettings": "addon-settings", "gamesettings": "game-settings",
+                  "wow-settings": "game-settings", "addon-install": "addon-files"}
+OPTION_HELP = {
+    "addon-settings": "every addon's saved settings (the SavedVariables files)",
+    "game-settings": "the game's own settings: keybinds, macros, interface options, chat and layout",
+    "graphics": "Config.wtf: resolution, quality, sound and display settings",
+    "addon-files": "the addons themselves, so a new PC needs no addon installs (much larger backups)",
+}
 
 
 def shared_file(cfg):
@@ -284,12 +295,35 @@ def save_state(cfg, digest, snapshot_name):
     save_json(STATE_FILE, {"last_hash": digest, "last_snapshot": snapshot_name, "opts": opts_of(cfg)})
 
 
+def wtf_dir(cfg):
+    """The settings folder: inside the game folder unless this PC was told otherwise."""
+    return Path(cfg.get("wtf_dir") or Path(cfg["wow_dir"]) / "WTF")
+
+
+def addons_dir(cfg):
+    return Path(cfg.get("addons_dir") or Path(cfg["wow_dir"]) / "Interface" / "AddOns")
+
+
 def roots(cfg):
-    wow = Path(cfg["wow_dir"])
-    result = {"WTF": wow / "WTF"}
+    result = {"WTF": wtf_dir(cfg)}
     if cfg["include_addons"]:
-        result["AddOns"] = wow / "Interface" / "AddOns"
+        result["AddOns"] = addons_dir(cfg)
     return result
+
+
+def category(arc):
+    """Which switch a file belongs to."""
+    lower = arc.lower()
+    if lower.startswith("addons/"):
+        return "include_addons"
+    if lower == "wtf/config.wtf":
+        return "include_config_wtf"  # graphics/display settings are specific to each PC
+    name = lower.rsplit("/", 1)[-1]
+    if "/savedvariables/" in lower and not name.startswith("blizzard_"):
+        return "include_addon_settings"
+    if name == "addons.txt":
+        return "include_addon_settings"  # which addons are enabled per character
+    return "include_game_settings"
 
 
 def snapshot_dir(cfg):
@@ -302,8 +336,8 @@ def skipped(arc, cfg):
     lower = arc.lower()
     if lower.endswith(SKIP_SUFFIXES):
         return True
-    if lower == "wtf/config.wtf" and not cfg["include_config_wtf"]:
-        return True  # graphics/display settings are specific to each PC
+    if not cfg[category(arc)]:
+        return True
     return lower.endswith(f"/savedvariables/{ADDON_NAME.lower()}.lua")  # our own status file
 
 
@@ -472,7 +506,9 @@ def do_restore(cfg, snapshot):
         require_game_closed(cfg, settle=False)
 
         wanted = set(names)
-        has_graphics = manifest.get("opts", {}).get("include_config_wtf", False)
+        made_with = dict({"include_addon_settings": True, "include_game_settings": True,
+                          "include_config_wtf": False, "include_addons": "AddOns" in manifest.get("roots", [])},
+                         **manifest.get("opts", {}))
         for name in names:
             root_name, rel = name.split("/", 1)
             dest = all_roots[root_name] / rel
@@ -500,8 +536,8 @@ def do_restore(cfg, snapshot):
                 pass
         # Remove what the backup doesn't have only after everything new is safely in place.
         for arc, path in current.items():
-            if arc.lower() == "wtf/config.wtf" and not has_graphics:
-                continue  # the backup was made without graphics settings; leave this PC's alone
+            if not made_with.get(category(arc)):
+                continue  # the backup was made without this kind of file; leave this PC's alone
             if arc.split("/")[0] in snap_roots and arc not in wanted:
                 try:
                     if is_read_only(path):
@@ -521,7 +557,7 @@ def do_restore(cfg, snapshot):
 
 def write_status(cfg, action, source_pc):
     """Leave a note the in-game addon reads at login (its SavedVariables file)."""
-    account_root = Path(cfg["wow_dir"]) / "WTF" / "Account"
+    account_root = wtf_dir(cfg) / "Account"
     if not account_root.is_dir():
         return
     body = ("SyncForeverDB = {\n"
@@ -884,6 +920,8 @@ def get_status(cfg):
 def cmd_status(cfg, args):
     st = get_status(cfg)
     print(f"Game folder : {cfg['wow_dir']}")
+    print(f"Settings in : {wtf_dir(cfg)}")
+    print(f"Addons in   : {addons_dir(cfg)}")
     print(f"Backups in  : {storage_label(cfg)}")
     print(f"This PC     : {cfg['pc_name']}")
     print_options(cfg)
@@ -963,36 +1001,41 @@ def cmd_selftest(args):
 
 
 def print_options(cfg):
-    on = lambda key: "on" if cfg[key] else "off"
-    print(f"Options     : graphics {on('include_config_wtf')}, addons {on('include_addons')}, keep {cfg['keep']}")
+    switches = ", ".join(f"{name} {'on' if cfg[key] else 'off'}" for name, key in OPTION_NAMES.items())
+    print(f"Syncing     : {switches}, keep {cfg['keep']}")
 
 
 def cmd_options(cfg, args):
     print_options(cfg)
-    print("  graphics - also sync Config.wtf (resolution, quality, sound and display settings)")
-    print("  addons   - also sync the addons themselves (Interface/AddOns), not just their settings")
-    print("  keep     - how many backups to keep")
-    print("Change with:  set graphics on   |   set addons off   |   set keep 14")
+    for name, text in OPTION_HELP.items():
+        print(f"  {name:<15} {text}")
+    print(f"  {'keep':<15} how many backups to keep")
+    print("Change with:  set addon-settings off   |   set graphics on   |   set keep 14")
     print(f"These apply to every PC (stored with the backups in {storage_label(cfg)}).")
 
 
 def cmd_set(cfg, args):
     name, value = args.option.lower(), args.value.lower()
+    name = OPTION_ALIASES.get(name, name)
     if name == "keep":
         if not value.isdigit():
             raise SyncError("Use a number, e.g.  set keep 14")
         args.count = int(value)
         return cmd_keep(cfg, args)
     if name not in OPTION_NAMES or value not in ("on", "off"):
-        raise SyncError("Use:  set graphics on|off,  set addons on|off  or  set keep <number>")
+        raise SyncError("Use:  set <" + " | ".join(OPTION_NAMES) + "> on|off   or   set keep <number>")
+    if value == "off" and not any(cfg[key] for other, key in OPTION_NAMES.items() if other != name):
+        raise SyncError("That is the only thing still switched on. Leave at least one kind of file to sync.")
     cfg[OPTION_NAMES[name]] = value == "on"
     save_shared(cfg)
     print_options(cfg)
     print("This applies to every PC from its next sync.")
     if name == "graphics" and value == "on":
         print("Note: all PCs will now share one set of graphics settings, including resolution.")
-    if name == "addons" and value == "on":
+    if name == "addon-files" and value == "on":
         print("Note: backups get much larger (often hundreds of MB each).")
+    if value == "off":
+        print("Note: files of that kind stay as they are on each PC; they are just no longer synced.")
 
 
 def cmd_keep(cfg, args):
@@ -1005,23 +1048,46 @@ def cmd_keep(cfg, args):
     print(f"Keeping the newest {cfg['keep']} backups.")
 
 
-def install_addon(wow_dir):
+def install_addon(target_dir):
     source = Path(__file__).resolve().parent / "addon" / ADDON_NAME
     if not source.is_dir():
         print("(In-game addon files not found next to this script; skipping addon install.)")
         return
-    dest = wow_dir / "Interface" / "AddOns" / ADDON_NAME
+    dest = Path(target_dir) / ADDON_NAME
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(source, dest, dirs_exist_ok=True)
     print(f"Installed the in-game addon -> {dest}")
 
 
-def save_setup(wow, storage, cloud, webdav, pc_name, options=None, addon=True):
+def custom_folder(value, default, must_be_named, what):
+    """A folder the player picked in place of the standard one. Returns None for the standard one.
+
+    Restoring replaces what is in these folders, so a folder that isn't clearly the game's own is refused.
+    """
+    text = str(value or "").strip()
+    if not text:
+        return None
+    chosen = Path(text).expanduser().absolute()
+    if os.path.normcase(str(chosen)) == os.path.normcase(str(default)):
+        return None
+    if chosen.name.lower() != must_be_named.lower():
+        raise SyncError(f"The {what} folder must be the one named {must_be_named}. You chose: {chosen}")
+    if not chosen.is_dir():
+        raise SyncError(f"The {what} folder doesn't exist: {chosen}")
+    return str(chosen)
+
+
+def save_setup(wow, storage, cloud, webdav, pc_name, options=None, addon=True, wtf=None, addons=None):
     """Validate and store this PC's setup. Used by both the console and the window."""
     wow_dir = Path(str(wow)).expanduser().absolute()
     if not str(wow).strip() or not wow_dir.is_dir():
         raise SyncError(f"The game folder doesn't exist: {wow}")
     cfg = {"wow_dir": str(wow_dir), "pc_name": safe_name(pc_name or socket.gethostname()), "storage": storage}
+    for key, value, default, name, what in (("wtf_dir", wtf, wow_dir / "WTF", "WTF", "settings"),
+                                            ("addons_dir", addons, wow_dir / "Interface" / "AddOns", "AddOns", "addons")):
+        chosen = custom_folder(value, default, name, what)
+        if chosen:
+            cfg[key] = chosen
     if storage == "webdav":
         cfg["webdav"] = {"url": webdav["url"].strip().rstrip("/"), "user": webdav.get("user", ""),
                          "password": webdav.get("password", ""), "pinned_cert": webdav.get("pinned_cert", "")}
@@ -1046,7 +1112,7 @@ def save_setup(wow, storage, cloud, webdav, pc_name, options=None, addon=True):
     except OSError:
         pass
     if addon:
-        install_addon(wow_dir)
+        install_addon(addons_dir(cfg))
     return cfg, first_pc
 
 
@@ -1096,10 +1162,12 @@ def cmd_setup(args):
         cloud = ask("Folder to store backups in (any folder your cloud app keeps synced, or a network share)", cloud)
 
     name = args.name or old.get("pc_name") or ask("\nA name for this PC", safe_name(socket.gethostname()))
-    options = {"keep": args.keep,
-               "include_config_wtf": None if not args.graphics else args.graphics == "on",
-               "include_addons": None if not args.addons else args.addons == "on"}
-    cfg, first_pc = save_setup(wow, storage, cloud, webdav, name, options, addon=not args.no_addon)
+    flag = lambda value: None if not value else value == "on"
+    options = {"keep": args.keep, "include_config_wtf": flag(args.graphics), "include_addons": flag(args.addons),
+               "include_addon_settings": flag(args.addon_settings), "include_game_settings": flag(args.game_settings)}
+    cfg, first_pc = save_setup(wow, storage, cloud, webdav, name, options, addon=not args.no_addon,
+                               wtf=args.wtf_dir if args.wtf_dir is not None else old.get("wtf_dir"),
+                               addons=args.addons_dir if args.addons_dir is not None else old.get("addons_dir"))
 
     if first_pc and interactive:
         questions = {"include_config_wtf": "Also sync graphics and display settings (resolution, quality, sound)? "
@@ -1153,10 +1221,14 @@ def main():
     p.add_argument("--keep", type=int, help=f"how many backups to keep (default {DEFAULT_KEEP})")
     p.add_argument("--graphics", choices=("on", "off"), help="also sync graphics/display settings (Config.wtf)")
     p.add_argument("--addons", choices=("on", "off"), help="also sync the addons themselves")
+    p.add_argument("--addon-settings", choices=("on", "off"), help="sync addon settings (on by default)")
+    p.add_argument("--game-settings", choices=("on", "off"), help="sync keybinds, macros and interface options (on by default)")
+    p.add_argument("--wtf-dir", help="settings folder, if it is not WTF inside the game folder ('' for standard)")
+    p.add_argument("--addons-dir", help="addons folder, if it is not Interface/AddOns inside the game folder")
     p = sub.add_parser("keep", help="set how many backups to keep, e.g. 'keep 14'")
     p.add_argument("count", type=int)
     sub.add_parser("options", help="show the sync options")
-    p = sub.add_parser("set", help="change an option: set graphics on|off, set addons on|off, set keep 14")
+    p = sub.add_parser("set", help="choose what to sync: set addon-settings|game-settings|graphics|addon-files on|off")
     p.add_argument("option")
     p.add_argument("value")
 

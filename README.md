@@ -92,7 +92,7 @@ Everything in the window is also available from a terminal in this folder (on Wi
 | `list` | Show the backups and how much space they use. |
 | `status` | Show whether anything is waiting to be synced. |
 | `options` | Show the sync options. |
-| `set graphics on` | Change an option (see below). |
+| `set addon-settings off` | Choose what to sync (see below). |
 | `undo` | Put back this PC's settings from before the last restore. |
 | `watch` | The game is already running: back up when it closes. |
 | `selftest` | Check that SyncForever works on this PC, without touching the game. |
@@ -106,23 +106,33 @@ The window shows the exact location under its title.
 
 ## What is synced
 
-Always: everything in the `WTF` folder except graphics settings. That covers keybinds, macros, interface options and every addon's saved settings, for all accounts and characters.
+You choose what follows you from PC to PC. In the window the choices are under "What to sync":
 
-Options, all off by default except `keep`. They are in the window under "What to sync":
+| Choice | On by default | Command | What it covers |
+|---|---|---|---|
+| Addon settings | Yes | `set addon-settings on` | Every addon's saved settings and profiles (the `SavedVariables` files), and which addons are enabled per character. |
+| Game settings | Yes | `set game-settings on` | The game's own settings: keybinds, macros, interface options, chat and layout. |
+| Graphics, sound and display | No | `set graphics on` | `Config.wtf`: resolution, quality, sound and display settings. All PCs then share one set, so leave it off if their monitors or hardware differ. |
+| Addon installs | No | `set addon-files on` | The addons themselves (`Interface\AddOns`), so a new PC needs no addon installs. Backups get much larger. |
 
-| Option | Command | What it adds |
-|---|---|---|
-| Graphics | `set graphics on` | `WTF\Config.wtf`: resolution, quality, sound and display settings. All PCs then share one set, so leave it off if their monitors or hardware differ. |
-| Addons | `set addons on` | The addons themselves (`Interface\AddOns`), so a new PC needs no addon installs. Backups get much larger. |
-| Keep | `set keep 14` | How many backups to keep. The default is 7. |
+`set keep 14` changes how many backups are kept. The default is 7.
 
-Options are stored in the cloud folder, so setting one on any PC applies to all of them from their next sync.
+- Use `off` in place of `on` to switch a choice off. At least one must stay on.
+- Choices are stored with the backups, so changing one on any PC applies to all of them from their next sync.
+- Switching a choice off deletes nothing. Files of that kind stay as they are on each PC and are no longer synced.
+- The `.bak` copies the game keeps of every settings file are never synced.
 
-The `.bak` copies the game keeps of every settings file are never synced.
+## Non-standard folders
+
+SyncForever expects settings in `WTF` and addons in `Interface\AddOns`, both inside the game folder. If yours are somewhere else, for example moved to another drive, choose them in **Settings** under "Settings folder (WTF)" and "Addons folder (AddOns)". Leave those empty for the standard places.
+
+![The Settings page](docs/settings.png)
+
+The folders you choose must be named `WTF` and `AddOns`. A restore replaces what is inside them, so SyncForever refuses any other folder to make sure it can't be pointed at something like your Documents by mistake. The choice is per PC.
 
 ## Safety
 
-SyncForever only ever writes inside the game's `WTF` settings folder, plus `Interface\AddOns` if you turn the addons option on. It never touches the game program, its data files, or anything else.
+SyncForever only ever writes inside the game's `WTF` settings folder, plus `Interface\AddOns` if you turn addon installs on. It never touches the game program, its data files, or anything else.
 
 **While the game is running, nothing syncs.**
 

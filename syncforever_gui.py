@@ -87,7 +87,7 @@ class App:
         self.configured = False
         root.title("SyncForever")
         root.configure(bg=BG)
-        root.geometry("760x720")
+        root.geometry("760x740")
         root.minsize(680, 620)
 
         sys.stdout = sys.stderr = QueueWriter(self.q)
@@ -137,7 +137,7 @@ class App:
         self.facts = {}
         for i, (key, label) in enumerate((("last", "Last backup"), ("size", "Your settings"), ("kept", "Backups kept"))):
             cell = tk.Frame(facts, bg=CARD)
-            cell.grid(row=0, column=i, sticky="w", padx=(0, 36))
+            cell.grid(row=0, column=i, sticky="w", padx=(0, 26))
             tk.Label(cell, text=label.upper(), bg=CARD, fg=MUTED, font=font(8, "bold")).pack(anchor="w")
             self.facts[key] = tk.Label(cell, text="-", bg=CARD, fg=TEXT, font=font(11))
             self.facts[key].pack(anchor="w", pady=(2, 0))
@@ -156,21 +156,29 @@ class App:
 
         outer, box = card(page, "What to sync")
         outer.pack(fill="x", pady=(16, 0))
-        tk.Label(box, text="Keybinds, macros, interface options and all addon settings are always synced.",
+        tk.Label(box, text="Tick what should follow you from PC to PC. This applies to all your PCs.",
                  bg=CARD, fg=MUTED, font=font(9)).pack(anchor="w", pady=(0, 6))
-        self.graphics_var, self.addons_var, self.keep_var = tk.BooleanVar(), tk.BooleanVar(), tk.StringVar(value="7")
-        self.graphics_chk = check(box, "Graphics, sound and display settings", self.graphics_var,
-                                  lambda: self.set_option("graphics", self.graphics_var))
-        self.graphics_chk.pack(anchor="w")
-        tk.Label(box, text="Leave off if your PCs have different monitors or hardware.", bg=CARD, fg=MUTED,
-                 font=font(9)).pack(anchor="w", padx=(24, 0))
-        self.addons_chk = check(box, "The addons themselves", self.addons_var,
-                                lambda: self.set_option("addons", self.addons_var))
-        self.addons_chk.pack(anchor="w", pady=(6, 0))
-        tk.Label(box, text="A new PC then needs no addon installs. Backups get much larger.", bg=CARD, fg=MUTED,
-                 font=font(9)).pack(anchor="w", padx=(24, 0))
+        self.keep_var = tk.StringVar(value="7")
+        self.option_vars, self.option_checks = {}, []
+        grid = tk.Frame(box, bg=CARD)
+        grid.pack(fill="x")
+        grid.columnconfigure(0, weight=1, uniform="options")
+        grid.columnconfigure(1, weight=1, uniform="options")
+        choices = (("addon-settings", "Addon settings", "Every addon's saved settings and profiles."),
+                   ("game-settings", "Game settings", "Keybinds, macros, interface options, chat."),
+                   ("graphics", "Graphics, sound and display", "Leave off if your PCs' hardware differs."),
+                   ("addon-files", "Addon installs", "The addons themselves. Much larger backups."))
+        for i, (name, title, note) in enumerate(choices):
+            var = tk.BooleanVar()
+            cell = tk.Frame(grid, bg=CARD)
+            cell.grid(row=i // 2, column=i % 2, sticky="w", pady=(0, 8))
+            box_ = check(cell, title, var, lambda name=name, var=var: self.set_option(name, var))
+            box_.pack(anchor="w")
+            tk.Label(cell, text=note, bg=CARD, fg=MUTED, font=font(9)).pack(anchor="w", padx=(24, 0))
+            self.option_vars[cs.OPTION_NAMES[name]] = var
+            self.option_checks.append(box_)
         keep_row = tk.Frame(box, bg=CARD)
-        keep_row.pack(anchor="w", pady=(10, 0))
+        keep_row.pack(anchor="w", pady=(4, 0))
         tk.Label(keep_row, text="Keep the newest", bg=CARD, fg=TEXT, font=font(10)).pack(side="left")
         self.keep_spin = tk.Spinbox(keep_row, from_=1, to=99, width=4, textvariable=self.keep_var, bg=FIELD, fg=TEXT,
                                     buttonbackground=FIELD, relief="flat", insertbackground=TEXT, font=font(10),
@@ -237,7 +245,7 @@ class App:
         self.busy = busy
         self.update_buttons()
         state = "disabled" if busy else "normal"
-        for widget in (self.graphics_chk, self.addons_chk, self.keep_spin):
+        for widget in (*self.option_checks, self.keep_spin):
             widget.config(state=state)
         if busy and label:
             self.write_log(f"[{cs.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {label}...\n", "step")
@@ -310,14 +318,14 @@ class App:
             self.set_headline("Everything is in sync", GREEN, "Start the game with Sync & Play to keep it that way.")
         if st["latest_time"]:
             self.facts["last"].config(text=f"{cs.when_text(st['latest_time'])}  ({cs.human_age(st['latest_time'])}, "
-                                           f"from {st['latest_pc']})")
+                                           f"{st['latest_pc']})")
         else:
             self.facts["last"].config(text="none yet")
         self.facts["size"].config(text=f"{st['files']} files, {cs.human_size(st['bytes'])}")
         self.facts["kept"].config(text=f"{st['backups']} of {cfg['keep']}")
         self.loading_options = True
-        self.graphics_var.set(cfg["include_config_wtf"])
-        self.addons_var.set(cfg["include_addons"])
+        for key, var in self.option_vars.items():
+            var.set(cfg[key])
         self.keep_var.set(str(cfg["keep"]))
         self.applied_keep = cfg["keep"]
         self.loading_options = False
@@ -353,7 +361,7 @@ class App:
         if self.loading_options:
             return
         value = "on" if variable.get() else "off"
-        self.run_command(f"Turning {name} sync {value}", "set", option=name, value=value)
+        self.run_command(f"Turning {name.replace('-', ' ')} sync {value}", "set", option=name, value=value)
 
     def set_keep(self):
         text = self.keep_var.get().strip()
@@ -436,6 +444,8 @@ class App:
             "url": tk.StringVar(value=dav.get("url", "")),
             "user": tk.StringVar(value=dav.get("user", "")),
             "password": tk.StringVar(value=dav.get("password", "")),
+            "wtf": tk.StringVar(value=old.get("wtf_dir", "")),
+            "addons": tk.StringVar(value=old.get("addons_dir", "")),
         }
         pinned = {"pem": dav.get("pinned_cert", "")}
         win, body = self.dialog("Settings")
@@ -459,6 +469,11 @@ class App:
         browse_row(v["wow"], "Choose the WoW Forever game folder")
         label("The folder that contains WTF and Interface, for example "
               "...\\World of Warcraft\\_forever_", muted=True, pady=(4, 0))
+        label("Settings folder (WTF), only if it is somewhere unusual")
+        browse_row(v["wtf"], "Choose the WTF settings folder")
+        label("Addons folder (AddOns), only if it is somewhere unusual")
+        browse_row(v["addons"], "Choose the AddOns folder")
+        label("Leave these empty to use WTF and Interface\\AddOns inside the game folder.", muted=True, pady=(4, 0))
         label("Name of this PC")
         entry(body, v["name"], width=30).pack(anchor="w", ipady=5)
 
@@ -541,7 +556,8 @@ class App:
         win.grab_set()
 
     def save_settings(self, values, webdav):
-        cfg, first_pc = cs.save_setup(values["wow"], values["storage"], values["cloud"], webdav, values["name"])
+        cfg, first_pc = cs.save_setup(values["wow"], values["storage"], values["cloud"], webdav, values["name"],
+                                      wtf=values["wtf"], addons=values["addons"])
         print(f"Saved. Backups are stored in {cs.storage_label(cfg)}")
         if first_pc:
             print("This is the first PC here. Press Sync now to make the first backup.")
