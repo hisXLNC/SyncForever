@@ -47,7 +47,10 @@ footer{display:flex;gap:14px;color:var(--muted);font-size:12.5px;flex-wrap:wrap;
 .shade{position:fixed;inset:0;background:rgba(5,7,10,.72);display:none;align-items:flex-start;justify-content:center;padding:28px 14px;overflow:auto;z-index:5}
 .shade.on{display:flex}
 .dialog{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;width:100%;max-width:640px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
-.dialog h3{margin:0 0 6px;font-size:19px}
+.dialog{position:relative}
+.dialog h3{margin:0 40px 6px 0;font-size:19px}
+button.x{position:absolute;top:12px;right:12px;width:34px;height:34px;padding:0;font-size:20px;line-height:1;border-radius:8px;background:none;border-color:transparent;color:var(--muted)}
+button.x:hover{color:var(--text)}
 .dialog p{color:var(--muted);margin:6px 0 12px;overflow-wrap:anywhere}
 label.f{display:block;margin:14px 0 5px;font-weight:600;font-size:14px}
 .row{display:flex;gap:8px}
@@ -126,6 +129,7 @@ summary{cursor:pointer;color:var(--muted)}
 </main>
 
 <div class="shade" id="settings"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="st">
+  <button class="x" data-close="settings" aria-label="Close" title="Close (Esc)">&times;</button>
   <h3 id="st">Settings for this PC</h3>
   <p id="settingsIntro">Tell SyncForever where the game is and where to keep your backups.</p>
   <div class="row" style="align-items:center;flex-wrap:wrap"><button id="locate">Find my folders automatically</button><span class="hint" id="locateState" role="status"></span></div>
@@ -165,6 +169,7 @@ summary{cursor:pointer;color:var(--muted)}
 </div></div>
 
 <div class="shade" id="restoreBox"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rt">
+  <button class="x" data-close="restoreBox" aria-label="Close" title="Close (Esc)">&times;</button>
   <h3 id="rt">Restore a backup</h3>
   <p id="restoreIntro"></p>
   <div id="restoreList"></div>
@@ -173,6 +178,7 @@ summary{cursor:pointer;color:var(--muted)}
 </div></div>
 
 <div class="shade" id="browse"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bt">
+  <button class="x" data-close="browse" aria-label="Close" title="Close (Esc)">&times;</button>
   <h3 id="bt">Choose a folder</h3>
   <div class="path" id="browsePath"></div>
   <div class="chips" id="browsePlaces" style="margin:8px 0"></div>
@@ -181,6 +187,7 @@ summary{cursor:pointer;color:var(--muted)}
 </div></div>
 
 <div class="shade" id="ask"><div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="at">
+  <button class="x" data-close="ask" aria-label="Close" title="Close (Esc)">&times;</button>
   <h3 id="at">SyncForever needs to know</h3>
   <p id="askPrompt"></p>
   <div id="askChoices"></div>
@@ -212,7 +219,7 @@ function toast(text) {
   const box = $("toast"); box.textContent = text; box.style.display = "block";
   clearTimeout(toast.timer); toast.timer = setTimeout(() => box.style.display = "none", 6000);
 }
-function show(id, on) { $(id).classList.toggle("on", on); if (on) { const first = $(id).querySelector("input,button"); if (first) first.focus(); } }
+function show(id, on) { $(id).classList.toggle("on", on); if (on) { const first = $(id).querySelector("input,button:not(.x)"); if (first) first.focus(); } }
 async function act(name, extra) {
   try { await api("/api/action", Object.assign({name}, extra || {})); await poll(); } catch (err) { toast(err.message); }
 }
@@ -411,7 +418,13 @@ for (const button of document.querySelectorAll("[data-browse]"))
   button.onclick = () => { browseTarget = button.dataset.browse; $("bt").textContent = button.dataset.title; show("browse", true); browseTo($(browseTarget).value || $("wow").value); };
 $("browseCancel").onclick = () => show("browse", false);
 $("browseChoose").onclick = () => { $(browseTarget).value = browseHere; show("browse", false); };
-addEventListener("keydown", e => { if (e.key === "Escape") for (const id of ["browse", "restoreBox"]) if ($(id).classList.contains("on")) { show(id, false); break; } });
+// Esc and the X close whichever dialog is on top. Closing a question counts as Cancel.
+function closeDialog(id) { if (id === "ask") $("askCancel").click(); else show(id, false); }
+for (const x of document.querySelectorAll("[data-close]")) x.onclick = () => closeDialog(x.dataset.close);
+addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  for (const id of ["ask", "browse", "restoreBox", "settings"]) if ($(id).classList.contains("on")) { e.preventDefault(); closeDialog(id); break; }
+});
 </script>
 </body>
 </html>
