@@ -109,6 +109,7 @@ func setup(app *core.App, args []string) error {
 	davPassword := fs.String("webdav-password", "", "NAS password (or set SYNCFOREVER_WEBDAV_PASSWORD)")
 	trust := fs.Bool("webdav-trust", false, "trust the certificate the NAS presents now (for self-signed certificates)")
 	name := fs.String("name", "", "name for this PC")
+	auto := fs.Bool("auto", false, "find the game folder and a cloud drive folder automatically instead of asking")
 	noAddon := fs.Bool("no-addon", false, "don't install the in-game addon")
 	keep := fs.Int("keep", 0, "how many backups to keep (default 7)")
 	graphics := fs.String("graphics", "", "on|off: also sync graphics and sound settings")
@@ -168,11 +169,18 @@ func setup(app *core.App, args []string) error {
 			for _, folder := range found {
 				fmt.Println("  " + folder)
 			}
-			if in.Wow == "" {
+			if in.Wow == "" || *auto {
 				in.Wow = found[0]
 			}
 		}
-		in.Wow = prompt(`Game folder (the one that holds WTF and Interface, e.g. ...\World of Warcraft\_forever_)`, in.Wow)
+		if *auto {
+			if len(found) == 0 {
+				return &core.SyncError{Msg: "Couldn't find the game on this PC. Give its folder with --wow."}
+			}
+			fmt.Println("Using: " + in.Wow)
+		} else {
+			in.Wow = prompt(`Game folder (the one that holds WTF and Interface, e.g. ...\World of Warcraft\_forever_)`, in.Wow)
+		}
 	}
 	if *davURL != "" {
 		in.Storage = "webdav"
@@ -214,7 +222,14 @@ func setup(app *core.App, args []string) error {
 				in.Cloud = found[0]
 			}
 		}
-		in.Cloud = prompt("Folder to store backups in (any folder your cloud app keeps synced, or a network share)", in.Cloud)
+		if *auto {
+			if in.Cloud == "" {
+				return &core.SyncError{Msg: "Couldn't find a cloud drive folder on this PC. Give one with --cloud."}
+			}
+			fmt.Println("Using: " + in.Cloud)
+		} else {
+			in.Cloud = prompt("Folder to store backups in (any folder your cloud app keeps synced, or a network share)", in.Cloud)
+		}
 	}
 	if in.PCName == "" {
 		host, _ := os.Hostname()

@@ -662,6 +662,16 @@ func (s *Server) Run(port int, show bool) error {
 	mux.HandleFunc("/api/answer", s.guard(host, s.handleAnswer, "POST"))
 	mux.HandleFunc("/api/backups", s.guard(host, s.handleBackups, "GET"))
 	mux.HandleFunc("/api/settings", s.guard(host, s.handleSettings, "GET", "POST"))
+	mux.HandleFunc("/api/locate", s.guard(host, func(w http.ResponseWriter, r *http.Request) {
+		wow, cloud := s.App.DetectWowDirs(), s.App.DetectCloudDirs()
+		if wow == nil {
+			wow = []string{}
+		}
+		if cloud == nil {
+			cloud = []string{}
+		}
+		s.reply(w, map[string][]string{"found_wow": wow, "found_cloud": cloud})
+	}, "GET"))
 	mux.HandleFunc("/api/trust", s.guard(host, s.handleTrust, "POST"))
 	mux.HandleFunc("/api/browse", s.guard(host, s.handleBrowse, "GET"))
 	mux.HandleFunc("/api/alive", s.guard(host, s.handleAlive, "GET"))

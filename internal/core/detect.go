@@ -188,31 +188,33 @@ func (a *App) GameExecutables(wowDir string) []string {
 	return found
 }
 
-// DetectWowDirs suggests game folders (the ones that hold WTF and Interface).
-func (a *App) DetectWowDirs() []string {
-	var bases []string
-	home, _ := os.UserHomeDir()
-	switch {
-	case a.Windows:
-		for _, drive := range "CDEFGHIJ" {
-			root := string(drive) + `:\`
-			if isDir(root) {
-				for _, sub := range []string{"Program Files (x86)", "Program Files", "Games", "Blizzard", ""} {
-					bases = append(bases, filepath.Join(root, sub, "World of Warcraft"))
-				}
-			}
+var pathInFile = regexp.MustCompile(`[A-Za-z]:[/\\][^\x00-\x1f"<>|*?:]{3,200}`)
+
+// PathsInBattleNetFile pulls install folders out of Battle.net's own record of installed games.
+func PathsInBattleNetFile(data []byte) []string {
+	var found []string
+	for _, match := range pathInFile.FindAll(data, -1) {
+		text := string(match)
+		if i := strings.Index(strings.ToLower(text), "world of warcraft"); i >= 0 {
+			found = append(found, filepath.FromSlash(text[:i+len("world of warcraft")]))
 		}
-	case a.Mac:
-		bases = append(bases, "/Applications/World of Warcraft")
-	default:
-		bases = append(bases, filepath.Join(home, "Games", "World of Warcraft"))
 	}
+	return found
+}
+
+// FlavorsIn lists the game folders (_forever_, _retail_, ...) inside World of Warcraft folders,
+// with _forever_ first.
+func FlavorsIn(bases []string) []string {
+	seen := map[string]bool{}
 	var found []string
 	for _, base := range bases {
 		entries, _ := os.ReadDir(base)
 		for _, entry := range entries {
-			if entry.IsDir() && flavorFolder.MatchString(entry.Name()) {
-				found = append(found, filepath.Join(base, entry.Name()))
+			path := filepath.Join(base, entry.Name())
+			if entry.IsDir() && flavorFolder.MatchString(entry.Name()) && !seen[strings.ToLower(path)] &&
+				LooksLikeGameFolder(path) {
+				seen[strings.ToLower(path)] = true
+				found = append(found, path)
 			}
 		}
 	}
@@ -222,6 +224,72 @@ func (a *App) DetectWowDirs() []string {
 		return fi && !fj
 	})
 	return found
+}
+
+// wowFoldersUnder looks for folders named World of Warcraft up to depth levels below a folder.
+func wowFoldersUnder(root string, depth int) []string {
+	var found []string
+	entries, _ := os.ReadDir(root)
+	for _, entry := range entries {
+		name := entry.Name()
+		if !entry.IsDir() || strings.HasPrefix(name, ".") || strings.HasPrefix(name, "$") ||
+			strings.EqualFold(name, "Windows") {
+			continue
+		}
+		path := filepath.Join(root, name)
+		if strings.EqualFold(name, "World of Warcraft") {
+			found = append(found, path)
+		} else if depth > 1 {
+			found = append(found, wowFoldersUnder(path, depth-1)...)
+		}
+	}
+	return found
+}
+
+// DetectWowDirs finds game folders (the ones that hold WTF and Interface) on this PC: it asks
+// Windows and Battle.net where the game was installed and looks in the usual places on every drive.
+func (a *App) DetectWowDirs() []string {
+	var bases []string
+	home, _ := os.UserHomeDir()
+	switch {
+	case a.Windows:
+		for _, key := range []string{`HKLM\SOFTWARE\WOW6432Node\Blizzard Entertainment\World of Warcraft`,
+			`HKLM\SOFTWARE\Blizzard Entertainment\World of Warcraft`} {
+			for _, line := range strings.Split(runQuiet(5*time.Second, "reg", "query", key, "/v", "InstallPath"), "\n") {
+				if i := strings.Index(line, "REG_SZ"); i >= 0 {
+					path := strings.TrimRight(strings.TrimSpace(line[i+len("REG_SZ"):]), `\/`)
+					if flavorFolder.MatchString(filepath.Base(path)) {
+						path = filepath.Dir(path)
+					}
+					bases = append(bases, path)
+				}
+			}
+		}
+		programData := os.Getenv("ProgramData")
+		if programData == "" {
+			programData = `C:\ProgramData`
+		}
+		if data, err := os.ReadFile(filepath.Join(programData, "Battle.net", "Agent", "product.db")); err == nil {
+			bases = append(bases, PathsInBattleNetFile(data)...)
+		}
+		for _, drive := range "CDEFGHIJKLMNOPQRSTUVWXYZ" {
+			root := string(drive) + `:\`
+			if isDir(root) {
+				for _, sub := range []string{"Program Files (x86)", "Program Files", "Games", "Blizzard", ""} {
+					bases = append(bases, filepath.Join(root, sub, "World of Warcraft"))
+				}
+				bases = append(bases, wowFoldersUnder(root, 2)...)
+			}
+		}
+	case a.Mac:
+		bases = append(bases, "/Applications/World of Warcraft", filepath.Join(home, "Applications", "World of Warcraft"))
+	default:
+		bases = append(bases, filepath.Join(home, "Games", "World of Warcraft"))
+		for _, prefix := range []string{filepath.Join(home, ".wine"), filepath.Join(home, "Games")} {
+			bases = append(bases, wowFoldersUnder(prefix, 4)...)
+		}
+	}
+	return FlavorsIn(bases)
 }
 
 // DetectCloudDirs suggests folders that a cloud drive app keeps in sync.

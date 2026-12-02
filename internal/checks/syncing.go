@@ -526,6 +526,7 @@ func All() []Check {
 		{detect, "Mac and Linux commands are detected", macAndLinuxCommandsAreDetected},
 		{detect, "SyncForever is not mistaken for the game", ownProcessIsNotTheGame},
 		{detect, "a real running program in the game folder is detected", aRealRunningProgramIsDetected},
+		{detect, "game folders are found automatically", gameFoldersAreFoundAutomatically},
 		{content, "a backup holds settings and nothing else", backupHoldsSettingsAndNothingElse},
 		{content, "a backup never changes the game folder", backupNeverChangesTheGameFolder},
 		{content, "the status note is valid and only in account folders", statusNoteIsValid},

@@ -29,12 +29,14 @@ Somewhere to keep the backups: a cloud drive app (OneDrive, Google Drive, Dropbo
 ## Set up (do this once on each PC)
 
 1. Double-click `SyncForever.exe`. The SyncForever window opens with its Settings page.
-2. Choose the game folder, a name for the PC, and where backups are stored. It suggests the folders it finds.
+2. Press **Find my folders automatically**, or choose the game folder and where backups are stored yourself. Check what it found and give the PC a name.
 3. Press **Save**, then **Sync now**.
 
 The game folder is the one that contains `WTF` and `Interface`, for example `C:\Program Files (x86)\World of Warcraft\_forever_`.
 
 Saving also copies the in-game addon into `Interface\AddOns`.
+
+**Find my folders automatically** asks Windows and Battle.net where the game is installed, looks in the usual places on every drive, and looks for OneDrive, Google Drive, Dropbox, iCloud Drive and Synology Drive folders. It only fills in the boxes; nothing is saved until you press Save. If it finds more than one, the others are listed under each box.
 
 The window is shown by Microsoft Edge or Chrome in a window of its own (Edge is part of Windows). It is a page that exists only on your PC; nothing in it is on the internet.
 
@@ -163,7 +165,7 @@ Don't play on two PCs at the same time; the PC that quits last would win.
 
 Before the first real sync, press **Check that SyncForever works on this PC** at the bottom of the window (or run `syncforever-cli selftest`).
 
-It runs 69 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
+It runs 70 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
 
 ## If the addon shows as out of date
 

@@ -128,6 +128,7 @@ summary{cursor:pointer;color:var(--muted)}
 <div class="shade" id="settings"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="st">
   <h3 id="st">Settings for this PC</h3>
   <p id="settingsIntro">Tell SyncForever where the game is and where to keep your backups.</p>
+  <div class="row" style="align-items:center;flex-wrap:wrap"><button id="locate">Find my folders automatically</button><span class="hint" id="locateState" role="status"></span></div>
   <label class="f" for="wow">Game folder</label>
   <div class="row"><input type="text" id="wow" spellcheck="false"><button data-browse="wow" data-title="Choose the game folder">Browse...</button></div>
   <span class="hint">The folder that holds the game program and its WTF and Interface folders, for example ...\World of Warcraft\_forever_</span>
@@ -335,7 +336,7 @@ function chips(id, list, target) {
   $(id).replaceChildren(...(list || []).map(path => el("button", {className: "chip", textContent: path, title: "Use this folder", onclick: () => $(target).value = path})));
 }
 async function openSettings() {
-  $("settingsError").textContent = ""; pinned = "";
+  $("settingsError").textContent = ""; pinned = ""; $("locateState").textContent = "";
   try { settings = await api("/api/settings"); } catch (err) { toast(err.message); return; }
   const s = settings;
   $("wow").value = s.wow; $("wtfDir").value = s.wtf_dir; $("addonsDir").value = s.addons_dir; $("pcName").value = s.pc_name;
@@ -349,6 +350,23 @@ async function openSettings() {
   showStorage(); show("settings", true);
 }
 $("openSettings").onclick = openSettings;
+$("locate").onclick = async () => {
+  $("locate").disabled = true; $("locateState").className = "hint"; $("locateState").textContent = "Looking on this PC...";
+  try {
+    const found = await api("/api/locate"), parts = [];
+    chips("foundWow", found.found_wow, "wow"); chips("foundCloud", found.found_cloud, "cloud");
+    if (found.found_wow.length) { $("wow").value = found.found_wow[0]; $("wtfDir").value = ""; $("addonsDir").value = ""; parts.push("Found the game."); }
+    else parts.push("Couldn't find the game; use Browse to choose its folder.");
+    if (storageChoice() === "folder") {
+      if (found.found_cloud.length) { $("cloud").value = found.found_cloud[0]; parts.push("Found a cloud drive folder."); }
+      else parts.push("No cloud drive folder found; use Browse to choose where backups go.");
+    }
+    const more = found.found_wow.length > 1 || found.found_cloud.length > 1;
+    $("locateState").textContent = parts.join(" ") + (more ? " Others it found are listed under each box." : "") + " Check them, then press Save.";
+    if (found.found_wow.length) $("locateState").className = "hint good";
+  } catch (err) { $("locateState").textContent = err.message; }
+  $("locate").disabled = false;
+};
 for (const radio of document.querySelectorAll("input[name=storage]")) radio.onchange = showStorage;
 $("settingsCancel").onclick = () => show("settings", false);
 $("settingsSave").onclick = async () => {

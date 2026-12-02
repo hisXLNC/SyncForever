@@ -239,6 +239,22 @@ func ownProcessIsNotTheGame(t *T) {
 	check(t, err == nil && name == "", "SyncForever mistook itself for the game")
 }
 
+func gameFoldersAreFoundAutomatically(t *T) {
+	e := newEnv(t)
+	record := "\x0a\x03wow\x12\x2aC:/Program Files (x86)/World of Warcraft\x1a\x05_retail_\x00\x12\x1bE:\\Games\\World of Warcraft\x00D:/Other Game/Data"
+	got := core.PathsInBattleNetFile([]byte(record))
+	check(t, len(got) == 2 && strings.HasSuffix(got[0], "World of Warcraft") && strings.HasPrefix(got[0], "C:") &&
+		strings.HasPrefix(got[1], "E:"), "Battle.net's record was read as %v", got)
+	base := filepath.Join(e.tmp, "Games", "World of Warcraft")
+	writeFile(t, filepath.Join(base, "_retail_", "Wow.exe"), "x")
+	writeFile(t, filepath.Join(base, "_forever_", "WTF", "Config.wtf"), "x")
+	writeFile(t, filepath.Join(base, "Data", "data.001"), "x")
+	os.MkdirAll(filepath.Join(base, "_empty_"), 0o755)
+	found := core.FlavorsIn([]string{base, base, filepath.Join(e.tmp, "missing")})
+	check(t, reflect.DeepEqual(found, []string{filepath.Join(base, "_forever_"), filepath.Join(base, "_retail_")}),
+		"found %v", found)
+}
+
 // aRealRunningProgramIsDetected starts a harmless program named Wow.exe from a pretend game
 // folder and looks for it with the real process list.
 func aRealRunningProgramIsDetected(t *T) {
