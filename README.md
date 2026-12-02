@@ -142,6 +142,14 @@ SyncForever only ever writes inside the game's `WTF` settings folder, plus `Inte
 - It checks again right before it changes any file, and after making a backup. A backup made while the game started up is thrown away.
 - After the game closes, it waits a few seconds for the game to finish saving before it reads anything.
 
+**Restores go to the right place.**
+
+- Settings are restored into this PC's own `WTF` folder (or the one chosen in Settings), and addons into its `AddOns` folder. The window shows the settings folder under its title, and every restore reports where it put things.
+- If the game folder or a chosen folder is missing, for example after moving the game or unplugging a drive, SyncForever stops and changes nothing. It never rebuilds a settings folder somewhere else.
+- A folder that doesn't look like a WoW game folder is refused in Settings.
+- Each restored file is read back and compared with the backup. If anything didn't arrive intact, it says so and points you to Undo.
+- A backup made from a different version of the game (say `_retail_` when this PC uses `_forever_`) is questioned before it is restored.
+
 **Restores can be undone.**
 
 - Before a restore replaces anything, this PC's current settings are saved to `.syncforever\local-backups` in your user folder (newest 5 kept).

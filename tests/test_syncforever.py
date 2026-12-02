@@ -130,6 +130,7 @@ class Base(unittest.TestCase):
     def make_pc(self, name, install=True, setup=True):
         pc = PC(self.tmp, name)
         pc.game.mkdir(parents=True)
+        (pc.game / "Forever.exe").write_text("pretend game program")
         if install:
             pc.install_game()
         if setup:
@@ -642,6 +643,129 @@ class RestoreSafetyTests(Base):
         self.assertEqual(tree(b.game), before)
 
 
+class RestoreDestinationTests(Base):
+    """Restored files must land in this PC's settings folder and nowhere else."""
+
+    def test_every_file_lands_exactly_where_the_game_reads_it(self):
+        a, b = self.make_pc("A"), self.make_pc("B", install=False)
+        self.run_cmd(a, "sync")
+        everything_before = set(tree(self.tmp))
+        self.run_cmd(b, "sync")
+        with zipfile.ZipFile(self.snapshots()[-1]) as zf:
+            entries = {n: zf.read(n) for n in zf.namelist() if n != cs.MANIFEST}
+        self.assertTrue(entries)
+        for name, data in entries.items():
+            landed = b.game / name            # "WTF/Account/..." inside B's own game folder
+            self.assertTrue(landed.is_file(), f"{name} is missing from {b.game}")
+            self.assertEqual(landed.read_bytes(), data)
+        created = set(tree(self.tmp)) - everything_before
+        allowed = ("pc-B/World of Warcraft/_forever_/WTF/", "home-B/")
+        self.assertEqual([p for p in created if not p.startswith(allowed)], [],
+                         "files were created outside B's settings folder")
+        self.assertIn(str(b.game / "WTF"), self.out.getvalue(), "the restore should say where it put things")
+
+    def test_restore_never_lands_in_another_pcs_or_the_old_folder(self):
+        a, b = self.make_pc("A"), self.make_pc("B")
+        self.run_cmd(a, "sync")
+        a_before = tree(a.game)
+        moved = b.game.parent / "_forever_moved"
+        self.answer("cloud")
+        self.run_cmd(b, "sync")
+        self.assertEqual(without_status(tree(a.game)), without_status(a_before))
+        # B's game is moved; settings are pointed at the new place and restores must follow.
+        cs.CHOICE_HANDLER = self.unexpected_question
+        a.write(SAVED + "/Bartender.lua", "after the move\n")
+        self.run_cmd(a, "sync")
+        shutil.move(str(b.game), str(moved))
+        with self.assertRaises(cs.SyncError) as caught:
+            self.run_cmd(b, "sync")
+        self.assertIn("missing", str(caught.exception))
+        self.assertFalse(b.game.exists(), "a restore rebuilt the old game folder")
+        self.use(b)
+        cs.save_setup(moved, "folder", self.cloud, None, "B", addon=False)
+        self.run_cmd(b, "sync")
+        self.assertEqual((moved / SAVED / "Bartender.lua").read_text(), "after the move\n")
+        self.assertFalse(b.game.exists())
+
+    def test_missing_custom_folder_stops_everything(self):
+        b = self.make_pc("B", setup=False)
+        a = self.make_pc("A")
+        self.run_cmd(a, "sync")
+        elsewhere = self.tmp / "other drive" / "WTF"
+        shutil.move(str(b.game / "WTF"), str(elsewhere))
+        self.use(b)
+        cs.save_setup(b.game, "folder", self.cloud, None, "B", addon=False, wtf=elsewhere)
+        shutil.move(str(elsewhere.parent), str(self.tmp / "unplugged"))
+        before = tree(self.tmp)
+        for command in ("sync", "backup", "restore", "undo"):
+            with self.subTest(command=command):
+                with self.assertRaises(cs.SyncError):
+                    self.run_cmd(b, command)
+                self.assertEqual(tree(self.tmp), before)
+
+    def test_a_folder_that_is_not_a_game_folder_is_refused(self):
+        empty = self.tmp / "Downloads"
+        empty.mkdir()
+        pc = PC(self.tmp, "Z")
+        self.use(pc)
+        with self.assertRaises(cs.SyncError):
+            cs.save_setup(empty, "folder", self.cloud, None, "Z", addon=False)
+        self.assertEqual(tree(empty), {})
+        b, a = self.make_pc("B"), self.make_pc("A")
+        self.run_cmd(a, "sync")
+        for item in list(b.game.iterdir()):
+            shutil.rmtree(item) if item.is_dir() else item.unlink()
+        with self.assertRaises(cs.SyncError):
+            self.run_cmd(b, "sync")
+        self.assertEqual(tree(b.game), {})
+
+    def test_each_restored_file_is_checked_after_copying(self):
+        a, b = self.make_pc("A"), self.make_pc("B")
+        self.run_cmd(a, "sync")
+        original = without_status(tree(b.wtf))
+        real = shutil.copyfileobj
+
+        def writes_garbage(src, dst, *args):
+            if str(getattr(dst, "name", "")).endswith("Bartender.lua.syncforever-tmp"):
+                src.read()
+                dst.write(b"disk fault")
+                return None
+            return real(src, dst, *args)
+        shutil.copyfileobj = writes_garbage
+        try:
+            with self.assertRaises(cs.SyncError) as caught:
+                self.run_cmd(b, "sync", prefer="cloud")
+        finally:
+            shutil.copyfileobj = real
+        self.assertIn("intact", str(caught.exception))
+        self.run_cmd(b, "undo")
+        self.assertEqual(without_status(tree(b.wtf)), original)
+
+    def test_backup_from_another_game_version_is_questioned(self):
+        a, b = self.make_pc("A"), self.make_pc("B")
+        self.run_cmd(a, "sync")
+        snap = self.snapshots()[-1]
+        with zipfile.ZipFile(snap) as zf:
+            entries = {n: zf.read(n) for n in zf.namelist()}
+        manifest = json.loads(entries[cs.MANIFEST])
+        self.assertEqual(manifest["game"], "_forever_")
+        manifest["game"] = "_retail_"
+        entries[cs.MANIFEST] = json.dumps(manifest).encode()
+        with zipfile.ZipFile(snap, "w") as zf:
+            for name, data in entries.items():
+                zf.writestr(name, data)
+        before = tree(b.game)
+        self.answer("cancel")
+        with self.assertRaises(cs.SyncError):
+            self.run_cmd(b, "sync", prefer="cloud")
+        self.assertEqual(len(self.questions), 1)
+        self.assertIn("_retail_", self.questions[0])
+        self.assertEqual(tree(b.game), before)
+        self.answer("go")
+        self.run_cmd(b, "sync", prefer="cloud")
+        self.assertEqual(b.read(SAVED + "/Bartender.lua"), a.read(SAVED + "/Bartender.lua"))
+
+
 class BadBackupTests(Base):
     """A damaged or hostile backup file must never reach the game folder."""
 
@@ -799,7 +923,7 @@ class SyncTests(Base):
         b = self.make_pc("B", install=False)
         with self.assertRaises(cs.SyncError):
             self.run_cmd(b, "sync")
-        self.assertEqual(tree(b.game), {})
+        self.assertEqual(tree(b.game), {"Forever.exe": b"pretend game program"})
 
 
 # ====================================================================== choosing what to sync

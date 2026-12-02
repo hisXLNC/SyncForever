@@ -300,7 +300,8 @@ class App:
         self.start("", work, then_refresh=False)
 
     def show_status(self, cfg, st):
-        self.subtitle.config(text=f"{cfg['pc_name']}   |   backups in {cs.storage_label(cfg)}")
+        self.subtitle.config(text=f"{cfg['pc_name']}   |   settings in {cs.wtf_dir(cfg)}\n"
+                                  f"backups in {cs.storage_label(cfg)}")
         if st["game_running"]:
             self.set_headline("WoW is running", BLUE, "Syncing is switched off until you quit. Press "
                               "'Back up when I quit' and leave this window open.")

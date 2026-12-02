@@ -27,6 +27,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -311,6 +312,37 @@ def roots(cfg):
     return result
 
 
+def looks_like_game_folder(folder):
+    folder = Path(folder)
+    return (any((folder / name).is_dir() for name in ("WTF", "Interface", "Data"))
+            or any(folder.glob("*.exe")) or any(folder.glob("*.app")))
+
+
+def check_folders(cfg):
+    """Make sure the places SyncForever reads from and restores into are really there.
+
+    Without this, a moved game or an unplugged drive would make a restore build a
+    fresh settings folder in the wrong place.
+    """
+    wow = Path(cfg["wow_dir"])
+    hint = "Nothing was changed. Was the game moved or a drive unplugged? Choose the folder again in Settings."
+    if not wow.is_dir():
+        raise SyncError(f"The game folder is missing: {wow}\n{hint}")
+    if not looks_like_game_folder(wow):
+        raise SyncError(f"This doesn't look like a WoW game folder any more: {wow}\n{hint}")
+    for key, what in (("wtf_dir", "settings (WTF)"), ("addons_dir", "addons")):
+        if cfg.get(key) and not Path(cfg[key]).is_dir():
+            raise SyncError(f"The {what} folder chosen in Settings is missing: {cfg[key]}\n{hint}")
+
+
+def file_crc(path):
+    value = 0
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            value = zlib.crc32(chunk, value)
+    return value
+
+
 def category(arc):
     """Which switch a file belongs to."""
     lower = arc.lower()
@@ -410,6 +442,7 @@ def write_snapshot(cfg, files, digest, folder):
             total += files[arc].stat().st_size
         zf.writestr(MANIFEST, json.dumps({
             "pc": cfg["pc_name"], "time": int(time.time()), "hash": digest,
+            "game": Path(cfg["wow_dir"]).name,
             "made_utc": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
             "made_local": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S %z"),
             "files": len(files), "bytes": total, "roots": sorted(roots(cfg)), "opts": opts_of(cfg),
@@ -488,6 +521,15 @@ def do_restore(cfg, snapshot):
         names = [n for n in names if n.split("/")[0] in snap_roots and not skipped(n, cfg)]
         if not names:
             raise SyncError(f"The backup {snapshot.name} has no settings in it; not restoring it.")
+        theirs, mine = str(manifest.get("game") or ""), Path(cfg["wow_dir"]).name
+        flavor = r"_\w+_"
+        if re.fullmatch(flavor, theirs) and re.fullmatch(flavor, mine) and theirs.lower() != mine.lower():
+            answer = ask_choice(f"This backup was made from a different version of the game ({theirs}) than "
+                                f"the game folder on this PC ({mine}). Restoring it here may be a mistake.",
+                                [("cancel", "Don't restore (check the game folder in Settings)"),
+                                 ("go", f"Restore into {mine} anyway")])
+            if answer != "go":
+                raise SyncError("Nothing was restored.")
 
         current = collect(cfg)
         if current:  # keep a local copy of what is about to be replaced
@@ -505,7 +547,7 @@ def do_restore(cfg, snapshot):
         # Last look before touching the game's files.
         require_game_closed(cfg, settle=False)
 
-        wanted = set(names)
+        wanted, damaged = set(names), []
         made_with = dict({"include_addon_settings": True, "include_game_settings": True,
                           "include_config_wtf": False, "include_addons": "AddOns" in manifest.get("roots", [])},
                          **manifest.get("opts", {}))
@@ -529,11 +571,23 @@ def do_restore(cfg, snapshot):
                 except OSError:
                     pass
                 continue
+            # Read the file back from where it landed and compare it with the backup.
+            info = zf.getinfo(name)
             try:
-                mtime = time.mktime(zf.getinfo(name).date_time + (0, 0, -1))
+                if dest.stat().st_size != info.file_size or file_crc(dest) != info.CRC:
+                    damaged.append(name)
+            except OSError:
+                damaged.append(name)
+            try:
+                mtime = time.mktime(info.date_time + (0, 0, -1))
                 os.utime(dest, (mtime, mtime))
             except (OSError, ValueError, OverflowError):
                 pass
+        if damaged:
+            raise SyncError(f"{len(damaged)} file(s) did not arrive intact in {all_roots['WTF'].parent} "
+                            f"(first: {damaged[0]}). Your previous settings were saved before the restore; "
+                            "use Undo in 'Restore a backup...' (or the undo command) to put them back, "
+                            "then check the disk.")
         # Remove what the backup doesn't have only after everything new is safely in place.
         for arc, path in current.items():
             if not made_with.get(category(arc)):
@@ -549,7 +603,10 @@ def do_restore(cfg, snapshot):
     write_status(cfg, "restore", manifest.get("pc", "?"))
     print(f"Restored {len(names) - len([n for n in left_alone if n in wanted])} files from "
           f"{manifest.get('pc', '?')}'s backup of {when_text(manifest.get('time', 0))} "
-          f"({human_age(manifest.get('time', 0))}).")
+          f"({human_age(manifest.get('time', 0))}), each checked after copying.")
+    for root_name in snap_roots:
+        if any(n.startswith(root_name + "/") for n in names):
+            print(f"  {'Settings' if root_name == 'WTF' else 'Addons'} restored into: {all_roots[root_name]}")
     if left_alone:
         print(f"Left {len(left_alone)} file(s) alone because they are read-only or in use: "
               + ", ".join(sorted(left_alone)[:5]) + ("..." if len(left_alone) > 5 else ""))
@@ -758,6 +815,7 @@ SETTLE_SECONDS = 4
 
 def require_game_closed(cfg, settle=True):
     """Refuse to go on while WoW is running. There is deliberately no way to override this."""
+    check_folders(cfg)
     name = find_game_process(Path(cfg["wow_dir"]))
     if name:
         raise SyncError(f"WoW is running ({name}). Nothing was synced. Close the game first - it rewrites "
@@ -873,7 +931,7 @@ def cmd_restore(cfg, args):
             made = read_manifest(snap).get("time", 0)
             options.append((snap, f"Undo: this PC's settings from before a restore on "
                                   f"{long_when(made)} ({human_age(made)})"))
-        chosen = ask_choice("Which backup do you want to restore?", options)
+        chosen = ask_choice(f"Which backup do you want to restore into {wtf_dir(cfg)}?", options)
     restore_and_share(cfg, chosen, latest)
 
 
@@ -1082,6 +1140,10 @@ def save_setup(wow, storage, cloud, webdav, pc_name, options=None, addon=True, w
     wow_dir = Path(str(wow)).expanduser().absolute()
     if not str(wow).strip() or not wow_dir.is_dir():
         raise SyncError(f"The game folder doesn't exist: {wow}")
+    if not looks_like_game_folder(wow_dir):
+        raise SyncError(f"That doesn't look like a WoW game folder: {wow_dir}\nChoose the folder that holds the "
+                        "game program and its WTF and Interface folders, for example "
+                        "...\\World of Warcraft\\_forever_")
     cfg = {"wow_dir": str(wow_dir), "pc_name": safe_name(pc_name or socket.gethostname()), "storage": storage}
     for key, value, default, name, what in (("wtf_dir", wtf, wow_dir / "WTF", "WTF", "settings"),
                                             ("addons_dir", addons, wow_dir / "Interface" / "AddOns", "AddOns", "addons")):
