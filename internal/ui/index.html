@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SyncForever</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2314171f'/%3E%3Cpath d='M16 7a9 9 0 0 1 8.5 6h-3.3A6 6 0 0 0 11 13.5l2.5 2.5H7V9.5l2 2A9 9 0 0 1 16 7zm0 18a9 9 0 0 1-8.5-6h3.3A6 6 0 0 0 21 18.500l-2.500-2.500H25v6.500l-2-2A9 9 0 0 1 16 25z' fill='%23f0b90b'/%3E%3C/svg%3E">
+<style>
+:root{--bg:#0f1218;--card:#181c26;--line:#2a3040;--text:#e8eaf0;--muted:#98a0b3;--gold:#f0b90b;--gold2:#ffd24a;
+  --green:#4cc38a;--amber:#f5a623;--red:#ef5d5d;--blue:#5aa9ff;--field:#10131a}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+body{padding:22px 16px 28px}
+main{max-width:760px;margin:0 auto}
+header{display:flex;align-items:flex-start;gap:12px;margin-bottom:16px}
+h1{font-size:24px;margin:0;letter-spacing:.2px}
+h1 span{color:var(--gold)}
+.sub{color:var(--muted);font-size:13px;margin-top:2px;overflow-wrap:anywhere}
+.grow{flex:1;min-width:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-bottom:14px}
+.card h2{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:0 0 10px;font-weight:600}
+.headline{display:flex;gap:12px;align-items:center;font-size:19px;font-weight:600}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--muted);flex:none}
+.detail{color:var(--muted);margin-top:8px;font-size:14px;overflow-wrap:anywhere}
+.detail div{margin-top:2px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:14px}
+button{font:inherit;color:var(--text);background:#232938;border:1px solid var(--line);border-radius:9px;padding:9px 16px;cursor:pointer}
+button:hover:not(:disabled){background:#2c3447}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+button:disabled{opacity:.45;cursor:not-allowed}
+button.primary{background:var(--gold);border-color:var(--gold);color:#1a1400;font-weight:700;padding:11px 22px;font-size:16px}
+button.primary:hover:not(:disabled){background:var(--gold2)}
+button.small{padding:5px 11px;font-size:13px}
+button.link{background:none;border:none;color:var(--muted);padding:0;text-decoration:underline;font-size:13px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px}
+.opt{display:flex;gap:10px;align-items:flex-start;cursor:pointer}
+.opt input{margin-top:3px;width:17px;height:17px;accent-color:var(--gold);flex:none}
+.opt b{font-weight:600}
+.opt small,.hint{display:block;color:var(--muted);font-size:12.5px;margin-top:3px}
+.keep{display:flex;align-items:center;gap:10px;margin-top:14px;padding-top:12px;border-top:1px solid var(--line);flex-wrap:wrap}
+input[type=text],input[type=password],input[type=number]{font:inherit;color:var(--text);background:var(--field);border:1px solid var(--line);
+  border-radius:8px;padding:8px 10px;width:100%;min-width:0}
+input[type=number]{width:80px}
+#log{background:var(--field);border:1px solid var(--line);border-radius:8px;padding:10px 12px;height:190px;overflow:auto;
+  font:13px/1.5 Consolas,"SF Mono",Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#c9cfdd}
+footer{display:flex;gap:14px;color:var(--muted);font-size:12.5px;flex-wrap:wrap;align-items:center}
+.shade{position:fixed;inset:0;background:rgba(5,7,10,.72);display:none;align-items:flex-start;justify-content:center;padding:28px 14px;overflow:auto;z-index:5}
+.shade.on{display:flex}
+.dialog{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px;width:100%;max-width:640px;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.dialog h3{margin:0 0 6px;font-size:19px}
+.dialog p{color:var(--muted);margin:6px 0 12px;overflow-wrap:anywhere}
+label.f{display:block;margin:14px 0 5px;font-weight:600;font-size:14px}
+.row{display:flex;gap:8px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{font-size:12.5px;padding:3px 9px;border-radius:99px;background:#232938;border:1px solid var(--line);cursor:pointer;color:var(--muted);overflow-wrap:anywhere;text-align:left}
+.buttons{display:flex;justify-content:flex-end;gap:10px;margin-top:18px;flex-wrap:wrap}
+.error{color:var(--red);margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}
+.good{color:var(--green)}
+.radio{display:flex;gap:10px;align-items:flex-start;margin-top:8px;cursor:pointer}
+.radio input{margin-top:4px;accent-color:var(--gold)}
+.list{border:1px solid var(--line);border-radius:9px;max-height:330px;overflow:auto;background:var(--field)}
+.item{display:flex;gap:11px;padding:9px 12px;border-bottom:1px solid var(--line);cursor:pointer;align-items:flex-start}
+.item:last-child{border-bottom:none}
+.item:hover,.item.sel{background:#1d2331}
+.item input{margin-top:4px;accent-color:var(--gold)}
+.item small{color:var(--muted);display:block}
+.group{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:14px 0 6px}
+.choice{display:block;width:100%;text-align:left;margin-top:8px;padding:11px 14px}
+.path{font:13px Consolas,Menlo,monospace;background:var(--field);border:1px solid var(--line);border-radius:8px;padding:8px 10px;overflow-wrap:anywhere}
+details{margin-top:14px}
+summary{cursor:pointer;color:var(--muted)}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#2a1a1a;border:1px solid var(--red);color:#ffd9d9;
+  padding:10px 16px;border-radius:10px;display:none;max-width:90%;z-index:9;white-space:pre-wrap}
+@media (max-width:560px){.opts{grid-template-columns:1fr}}
+@media (prefers-reduced-motion:no-preference){.dot.busy{animation:pulse 1.1s infinite}}
+@keyframes pulse{50%{opacity:.35}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="grow">
+      <h1>Sync<span>Forever</span></h1>
+      <div class="sub" id="where">Keeps your WoW settings and addons the same on every PC</div>
+    </div>
+    <button id="openSettings">Settings</button>
+  </header>
+
+  <section class="card" aria-live="polite">
+    <div class="headline"><span class="dot" id="dot"></span><span id="headline">Checking...</span></div>
+    <div class="detail" id="detail"></div>
+  </section>
+
+  <div class="actions">
+    <button class="primary" id="play">Sync &amp; Play</button>
+    <button id="sync">Sync now</button>
+    <button id="restore">Restore a backup...</button>
+    <button id="refresh">Refresh</button>
+  </div>
+
+  <section class="card">
+    <h2>What to sync</h2>
+    <div class="opts">
+      <label class="opt"><input type="checkbox" data-opt="addon-settings"><span><b>Addon settings</b><small>Every addon's saved settings and profiles</small></span></label>
+      <label class="opt"><input type="checkbox" data-opt="game-settings"><span><b>WoW settings</b><small>Keybinds, macros, interface options, chat and layout</small></span></label>
+      <label class="opt"><input type="checkbox" data-opt="addon-files"><span><b>Installed addons</b><small>The addons themselves. Backups get much larger</small></span></label>
+      <label class="opt"><input type="checkbox" data-opt="graphics"><span><b>Graphics and sound</b><small>Leave off if your PCs have different screens or hardware</small></span></label>
+    </div>
+    <div class="keep">
+      <label for="keep">Backups to keep</label>
+      <input type="number" id="keep" min="1" max="999" value="7">
+      <button class="small" id="saveKeep">Save</button>
+      <span class="hint">These choices apply to all your PCs.</span>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Activity</h2>
+    <div id="log" tabindex="0" aria-label="Activity log"></div>
+  </section>
+
+  <footer>
+    <span id="version"></span>
+    <button class="link" id="selftest">Check that SyncForever works on this PC</button>
+  </footer>
+</main>
+
+<div class="shade" id="settings"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="st">
+  <h3 id="st">Settings for this PC</h3>
+  <p id="settingsIntro">Tell SyncForever where the game is and where to keep your backups.</p>
+  <label class="f" for="wow">Game folder</label>
+  <div class="row"><input type="text" id="wow" spellcheck="false"><button data-browse="wow" data-title="Choose the game folder">Browse...</button></div>
+  <span class="hint">The folder that holds the game program and its WTF and Interface folders, for example ...\World of Warcraft\_forever_</span>
+  <div class="chips" id="foundWow"></div>
+  <details id="advanced">
+    <summary>My settings or addons folders are somewhere else</summary>
+    <label class="f" for="wtfDir">Settings folder (must be named WTF)</label>
+    <div class="row"><input type="text" id="wtfDir" spellcheck="false" placeholder="Leave empty for the usual place"><button data-browse="wtfDir" data-title="Choose the WTF folder">Browse...</button></div>
+    <label class="f" for="addonsDir">Addons folder (must be named AddOns)</label>
+    <div class="row"><input type="text" id="addonsDir" spellcheck="false" placeholder="Leave empty for the usual place"><button data-browse="addonsDir" data-title="Choose the AddOns folder">Browse...</button></div>
+  </details>
+  <label class="f" for="pcName">Name for this PC</label>
+  <input type="text" id="pcName" maxlength="40">
+  <label class="f">Where to keep backups</label>
+  <label class="radio"><input type="radio" name="storage" value="folder"><span><b>A folder</b><span class="hint">A cloud drive folder (OneDrive, Google Drive, Dropbox, Synology Drive) or a network share</span></span></label>
+  <div id="folderBox">
+    <div class="row" style="margin-top:8px"><input type="text" id="cloud" spellcheck="false"><button data-browse="cloud" data-title="Choose the folder for backups">Browse...</button></div>
+    <div class="chips" id="foundCloud"></div>
+  </div>
+  <label class="radio"><input type="radio" name="storage" value="webdav"><span><b>My own NAS or private cloud</b><span class="hint">Over WebDAV: Synology, Nextcloud and others</span></span></label>
+  <div id="davBox">
+    <label class="f" for="url">Address, including the folder</label>
+    <input type="text" id="url" spellcheck="false" placeholder="https://mynas.example.com:5006/home/WoW">
+    <div class="row" style="margin-top:8px">
+      <input type="text" id="user" placeholder="User name" autocomplete="off" aria-label="NAS user name">
+      <input type="password" id="password" placeholder="Password" autocomplete="new-password" aria-label="NAS password">
+    </div>
+    <div class="row" style="margin-top:10px;align-items:center;flex-wrap:wrap">
+      <button class="small" id="trust">Trust this NAS's certificate...</button><span class="hint" id="trustState"></span>
+    </div>
+  </div>
+  <div class="error" id="settingsError" role="alert"></div>
+  <div class="buttons"><button id="settingsCancel">Cancel</button><button class="primary" id="settingsSave">Save</button></div>
+</div></div>
+
+<div class="shade" id="restoreBox"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rt">
+  <h3 id="rt">Restore a backup</h3>
+  <p id="restoreIntro"></p>
+  <div id="restoreList"></div>
+  <div class="error" id="restoreError" role="alert"></div>
+  <div class="buttons"><button id="restoreCancel">Cancel</button><button class="primary" id="restoreGo" disabled>Restore</button></div>
+</div></div>
+
+<div class="shade" id="browse"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bt">
+  <h3 id="bt">Choose a folder</h3>
+  <div class="path" id="browsePath"></div>
+  <div class="chips" id="browsePlaces" style="margin:8px 0"></div>
+  <div class="list" id="browseList"></div>
+  <div class="buttons"><button id="browseCancel">Cancel</button><button class="primary" id="browseChoose">Choose this folder</button></div>
+</div></div>
+
+<div class="shade" id="ask"><div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="at">
+  <h3 id="at">SyncForever needs to know</h3>
+  <p id="askPrompt"></p>
+  <div id="askChoices"></div>
+  <div class="buttons"><button id="askCancel">Cancel</button></div>
+</div></div>
+
+<div id="toast" role="alert"></div>
+
+<script>
+"use strict";
+const token = new URLSearchParams(location.search).get("t") || "";
+const $ = id => document.getElementById(id);
+let state = null, logNext = 0, shownQuestion = 0, askedSetup = false, lost = 0;
+
+async function api(path, body) {
+  const options = {headers: {"X-SyncForever": token}};
+  if (body !== undefined) { options.method = "POST"; options.body = JSON.stringify(body); options.headers["Content-Type"] = "application/json"; }
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Something went wrong.");
+  return data;
+}
+function el(tag, props, ...children) {
+  const node = Object.assign(document.createElement(tag), props || {});
+  for (const child of children) node.append(child);
+  return node;
+}
+function toast(text) {
+  const box = $("toast"); box.textContent = text; box.style.display = "block";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => box.style.display = "none", 6000);
+}
+function show(id, on) { $(id).classList.toggle("on", on); if (on) { const first = $(id).querySelector("input,button"); if (first) first.focus(); } }
+async function act(name, extra) {
+  try { await api("/api/action", Object.assign({name}, extra || {})); await poll(); } catch (err) { toast(err.message); }
+}
+
+function render() {
+  const s = state, st = s.status;
+  $("version").textContent = "SyncForever " + s.version;
+  let color = "var(--muted)", head = "Checking...", lines = [];
+  if (!s.configured) { head = "Welcome! Let's set up this PC"; color = "var(--blue)"; lines.push("Open Settings to choose your game folder and where to keep backups."); }
+  else if (s.busy) { head = s.busy_label || "Working..."; color = "var(--blue)"; }
+  else if (s.game) { head = "WoW is running"; color = "var(--amber)"; lines.push("Nothing is synced while the game runs. Press \"Back up when I quit\" and your settings are backed up after you close the game."); }
+  else if (s.problem) { head = "Can't check right now"; color = "var(--red)"; lines.push(s.problem); }
+  else if (st) {
+    if (st.local_changed && st.cloud_changed) { head = "Both this PC and your backups have changes"; color = "var(--amber)"; lines.push("Press Sync now and you'll be asked which to keep."); }
+    else if (st.cloud_changed) { head = "A newer backup is waiting"; color = "var(--blue)"; lines.push("Press Sync now to bring it onto this PC."); }
+    else if (st.local_changed) { head = "This PC has changes to back up"; color = "var(--amber)"; }
+    else if (!st.files && !st.backups) { head = "Nothing to sync yet"; lines.push("Start the game once on this PC, close it, then sync."); }
+    else { head = "Everything is in sync"; color = "var(--green)"; }
+  }
+  if (st && s.configured) {
+    lines.push(st.latest_pc ? "Newest backup: " + st.latest_when + " (" + st.latest_age + "), from " + st.latest_pc + ". " + st.backups + " kept."
+                            : "No backups yet.");
+    lines.push("This PC (" + st.pc_name + "): " + st.files + " files, " + st.size + ".");
+    $("where").textContent = "Backups are kept in " + st.storage;
+  }
+  $("headline").textContent = head; $("dot").style.background = color; $("dot").classList.toggle("busy", s.busy);
+  const detail = $("detail"); detail.replaceChildren(...lines.map(text => el("div", {textContent: text})));
+
+  const ready = s.configured && !s.busy;
+  const play = $("play");
+  if (s.waiting) { play.textContent = "Stop waiting"; play.dataset.action = "stop"; play.disabled = false; }
+  else if (s.game) { play.textContent = "Back up when I quit"; play.dataset.action = "watch"; play.disabled = !ready; }
+  else { play.textContent = "Sync & Play"; play.dataset.action = "play"; play.disabled = !ready; }
+  $("sync").disabled = $("restore").disabled = !ready || s.game;
+  $("refresh").disabled = !ready; $("selftest").disabled = s.busy; $("openSettings").disabled = s.busy;
+  for (const box of document.querySelectorAll("[data-opt]")) {
+    box.disabled = !ready || !st;
+    if (st && !box.matches(":active")) box.checked = !!st.switches[box.dataset.opt];
+  }
+  $("keep").disabled = $("saveKeep").disabled = !ready || !st;
+  if (st && document.activeElement !== $("keep")) $("keep").value = st.keep;
+
+  if (s.log.length) {
+    const log = $("log"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+    log.append(s.log.join("\n") + "\n");
+    if (stick) log.scrollTop = log.scrollHeight;
+  }
+  if (s.question && s.question.id !== shownQuestion) {
+    shownQuestion = s.question.id;
+    const q = s.question;
+    $("askPrompt").textContent = q.prompt;
+    $("askChoices").replaceChildren(...q.choices.map(c => el("button", {className: "choice", textContent: c.label, onclick: () => answer(q.id, c.key)})));
+    $("askCancel").onclick = () => answer(q.id, "");
+    show("ask", true);
+  } else if (!s.question) { $("ask").classList.remove("on"); }
+  if (!s.configured && !askedSetup && !s.busy) { askedSetup = true; openSettings(); }
+}
+async function answer(id, key) { $("ask").classList.remove("on"); try { await api("/api/answer", {id, key}); } catch (err) { toast(err.message); } }
+
+async function poll() {
+  try {
+    const next = await api("/api/state?from=" + logNext);
+    logNext = next.log_next; state = next; lost = 0; render();
+  } catch (err) {
+    if (++lost === 4) { $("headline").textContent = "SyncForever has closed"; $("dot").style.background = "var(--red)";
+      $("detail").textContent = "Close this window and start SyncForever again.";
+      for (const b of document.querySelectorAll("main button")) b.disabled = true; }
+  }
+}
+setInterval(poll, 1000); poll();
+new EventSource("/api/alive?t=" + encodeURIComponent(token)); // while this stays open, the program knows its window is open
+
+$("play").onclick = () => act($("play").dataset.action);
+$("sync").onclick = () => act("sync");
+$("refresh").onclick = () => act("refresh");
+$("selftest").onclick = () => act("selftest");
+for (const box of document.querySelectorAll("[data-opt]"))
+  box.onchange = () => act("set", {option: box.dataset.opt, value: box.checked ? "on" : "off"});
+$("saveKeep").onclick = () => { const n = parseInt($("keep").value, 10); if (n >= 1) act("set", {option: "keep", value: String(n)}); else toast("Keep at least 1 backup."); };
+
+// ---- restore
+let chosenBackup = "";
+$("restore").onclick = async () => {
+  $("restoreError").textContent = ""; $("restoreGo").disabled = true; chosenBackup = "";
+  $("restoreList").replaceChildren(el("p", {textContent: "Looking for backups..."}));
+  $("restoreIntro").textContent = "";
+  show("restoreBox", true);
+  try {
+    const data = await api("/api/backups");
+    $("restoreIntro").textContent = "Pick the backup to put on this PC. It is restored into " + data.into +
+      ". This PC's current settings are saved first, so you can undo it.";
+    const groups = [["Backups", data.backups.filter(b => !b.undo)], ["Undo an earlier restore", data.backups.filter(b => b.undo)]];
+    const nodes = [];
+    for (const [title, items] of groups) {
+      if (!items.length) continue;
+      nodes.push(el("div", {className: "group", textContent: title}));
+      const list = el("div", {className: "list"});
+      for (const b of items) {
+        const radio = el("input", {type: "radio", name: "backup", value: b.path});
+        const text = el("span", {}, el("b", {textContent: b.when}),
+          el("small", {textContent: (b.undo ? "This PC's settings from before a restore, " + b.age : b.age + ", from " + b.pc) + " · " + b.files + " files · " + b.size}));
+        const row = el("label", {className: "item"}, radio, text);
+        radio.onchange = () => { chosenBackup = b.path; $("restoreGo").disabled = false;
+          for (const other of document.querySelectorAll("#restoreList .item")) other.classList.toggle("sel", other === row); };
+        list.append(row);
+      }
+      nodes.push(list);
+    }
+    if (!nodes.length) nodes.push(el("p", {textContent: "No backups found in " + data.storage + ". If you just set up a new PC, wait for your cloud drive app to finish syncing."}));
+    $("restoreList").replaceChildren(...nodes);
+  } catch (err) { $("restoreList").replaceChildren(); $("restoreError").textContent = err.message; }
+};
+$("restoreCancel").onclick = () => show("restoreBox", false);
+$("restoreGo").onclick = () => { show("restoreBox", false); act("restore", {path: chosenBackup}); };
+
+// ---- settings
+let pinned = "", settings = null;
+function storageChoice() { return document.querySelector("input[name=storage]:checked").value; }
+function showStorage() { $("folderBox").style.display = storageChoice() === "folder" ? "" : "none"; $("davBox").style.display = storageChoice() === "webdav" ? "" : "none"; }
+function chips(id, list, target) {
+  $(id).replaceChildren(...(list || []).map(path => el("button", {className: "chip", textContent: path, title: "Use this folder", onclick: () => $(target).value = path})));
+}
+async function openSettings() {
+  $("settingsError").textContent = ""; pinned = "";
+  try { settings = await api("/api/settings"); } catch (err) { toast(err.message); return; }
+  const s = settings;
+  $("wow").value = s.wow; $("wtfDir").value = s.wtf_dir; $("addonsDir").value = s.addons_dir; $("pcName").value = s.pc_name;
+  $("cloud").value = s.cloud; $("url").value = s.url; $("user").value = s.user; $("password").value = "";
+  $("password").placeholder = s.has_password ? "Password (unchanged)" : "Password";
+  $("advanced").open = !!(s.wtf_dir || s.addons_dir);
+  document.querySelector("input[name=storage][value=" + (s.storage === "webdav" ? "webdav" : "folder") + "]").checked = true;
+  $("trustState").textContent = s.trusted ? "This NAS's certificate is trusted." : "Only needed if the NAS has a self-signed certificate.";
+  chips("foundWow", s.found_wow, "wow"); chips("foundCloud", s.found_cloud, "cloud");
+  $("settingsCancel").style.display = s.configured ? "" : "none";
+  showStorage(); show("settings", true);
+}
+$("openSettings").onclick = openSettings;
+for (const radio of document.querySelectorAll("input[name=storage]")) radio.onchange = showStorage;
+$("settingsCancel").onclick = () => show("settings", false);
+$("settingsSave").onclick = async () => {
+  $("settingsError").textContent = ""; $("settingsSave").disabled = true;
+  try {
+    await api("/api/settings", {wow: $("wow").value, wtf_dir: $("wtfDir").value, addons_dir: $("addonsDir").value, pc_name: $("pcName").value,
+      storage: storageChoice(), cloud: $("cloud").value, url: $("url").value, user: $("user").value, password: $("password").value, pinned_cert: pinned});
+    show("settings", false); poll();
+  } catch (err) { $("settingsError").textContent = err.message; }
+  $("settingsSave").disabled = false;
+};
+$("trust").onclick = async () => {
+  $("settingsError").textContent = ""; $("trustState").textContent = "Reading the certificate...";
+  try {
+    const data = await api("/api/trust", {url: $("url").value});
+    if (confirm("The NAS presented a certificate with this SHA-256 fingerprint:\n\n" + data.fingerprint +
+        "\n\nIf this matches what your NAS shows (Control Panel > Security > Certificate on a Synology), press OK to trust exactly this certificate.")) {
+      pinned = data.pinned_cert; $("trustState").textContent = "This certificate will be trusted once you press Save."; $("trustState").className = "hint good";
+    } else { $("trustState").textContent = "Not trusted."; }
+  } catch (err) { $("trustState").textContent = ""; $("settingsError").textContent = err.message; }
+};
+
+// ---- choosing a folder
+let browseTarget = "", browseHere = "";
+async function browseTo(path) {
+  try {
+    const data = await api("/api/browse?path=" + encodeURIComponent(path));
+    browseHere = data.path;
+    $("browsePath").textContent = data.top ? "This PC" : data.path;
+    $("browseChoose").disabled = data.top;
+    const rows = [];
+    if (data.parent) rows.push(el("div", {className: "item", textContent: "↑  Up one folder", tabIndex: 0, onclick: () => browseTo(data.parent)}));
+    else if (!data.top && /^[A-Za-z]:\\$/.test(data.path)) rows.push(el("div", {className: "item", textContent: "↑  All drives", tabIndex: 0, onclick: () => browseTo("")}));
+    for (const item of data.items) rows.push(el("div", {className: "item", textContent: "📁  " + item.name, tabIndex: 0, onclick: () => browseTo(item.path)}));
+    if (rows.length === (data.parent ? 1 : 0)) rows.push(el("div", {className: "item", textContent: "(no folders in here)"}));
+    for (const row of rows) row.onkeydown = e => { if (e.key === "Enter") row.click(); };
+    $("browseList").replaceChildren(...rows); $("browseList").scrollTop = 0;
+    $("browsePlaces").replaceChildren(...data.places.map(p => el("button", {className: "chip", textContent: p.name, onclick: () => browseTo(p.path)})));
+  } catch (err) { toast(err.message); }
+}
+for (const button of document.querySelectorAll("[data-browse]"))
+  button.onclick = () => { browseTarget = button.dataset.browse; $("bt").textContent = button.dataset.title; show("browse", true); browseTo($(browseTarget).value || $("wow").value); };
+$("browseCancel").onclick = () => show("browse", false);
+$("browseChoose").onclick = () => { $(browseTarget).value = browseHere; show("browse", false); };
+addEventListener("keydown", e => { if (e.key === "Escape") for (const id of ["browse", "restoreBox"]) if ($(id).classList.contains("on")) { show(id, false); break; } });
+</script>
+</body>
+</html>

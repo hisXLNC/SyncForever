@@ -2,27 +2,28 @@ name: Tests
 
 on:
   push:
-    branches: [main]
   pull_request:
+    branches: [main]
 
 permissions:
   contents: read
 
 jobs:
   test:
-    name: ${{ matrix.os }}, Python ${{ matrix.python }}
+    name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, macos-latest, ubuntu-latest]
-        python: ["3.10", "3.13"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v5
         with:
-          python-version: ${{ matrix.python }}
-      - name: Run the self-test
-        run: python tests/test_syncforever.py
-      - name: Check the window code loads
-        run: python -m py_compile syncforever.py syncforever_gui.py
+          go-version-file: go.mod
+      - name: Check the code
+        run: go vet ./...
+      - name: Run the tests
+        run: go test ./...
+      - name: Run the self-test from the built program
+        run: go run . selftest

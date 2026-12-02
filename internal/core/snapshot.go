@@ -1,0 +1,698 @@
+package core
+
+import (
+	"archive/zip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"hash/crc32"
+	"io"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+// Session is one run against this PC's setup and the shared options.
+type Session struct {
+	*App
+	Cfg    Config
+	Opt    Options
+	remote *remoteState
+}
+
+type root struct{ Name, Dir string }
+
+func (s *Session) WtfDir() string {
+	if s.Cfg.WtfDir != "" {
+		return s.Cfg.WtfDir
+	}
+	return filepath.Join(s.Cfg.WowDir, "WTF")
+}
+
+func (s *Session) AddonsDir() string {
+	if s.Cfg.AddonsDir != "" {
+		return s.Cfg.AddonsDir
+	}
+	return filepath.Join(s.Cfg.WowDir, "Interface", "AddOns")
+}
+
+func (s *Session) roots(opt Options) []root {
+	list := []root{{"WTF", s.WtfDir()}}
+	if opt.AddonFiles {
+		list = append(list, root{"AddOns", s.AddonsDir()})
+	}
+	return list
+}
+
+func (s *Session) rootDir(name string) string {
+	if name == "AddOns" {
+		return s.AddonsDir()
+	}
+	return s.WtfDir()
+}
+
+func (s *Session) cloudRoot() string        { return filepath.Join(s.Cfg.CloudDir, CloudSubdir) }
+func (s *Session) SnapshotDir() string      { return filepath.Join(s.cloudRoot(), "snapshots") }
+func (s *Session) optionsFile() string      { return filepath.Join(s.cloudRoot(), "options.json") }
+func (s *Session) usesWebDAV() bool         { return s.Cfg.Storage == "webdav" }
+func (s *Session) saveSharedOptions() error { return saveOptions(s.optionsFile(), s.Opt) }
+
+// StorageLabel says where the backups are kept, for showing to the player.
+func (s *Session) StorageLabel() string {
+	if s.usesWebDAV() && s.Cfg.WebDAV != nil {
+		return strings.TrimRight(s.Cfg.WebDAV.URL, "/") + "/" + CloudSubdir
+	}
+	return s.cloudRoot()
+}
+
+// Category says which switch a file belongs to.
+func Category(arc string) string {
+	lower := strings.ToLower(arc)
+	if strings.HasPrefix(lower, "addons/") {
+		return "include_addons"
+	}
+	if lower == "wtf/config.wtf" {
+		return "include_config_wtf" // graphics/display settings are specific to each PC
+	}
+	name := lower[strings.LastIndex(lower, "/")+1:]
+	if strings.Contains(lower, "/savedvariables/") && !strings.HasPrefix(name, "blizzard_") {
+		return "include_addon_settings"
+	}
+	if name == "addons.txt" {
+		return "include_addon_settings" // which addons are enabled per character
+	}
+	return "include_game_settings"
+}
+
+func skipped(arc string, opt Options) bool {
+	lower := strings.ToLower(arc)
+	for _, suffix := range []string{".bak", ".old", ".tmp"} {
+		if strings.HasSuffix(lower, suffix) {
+			return true
+		}
+	}
+	if !opt.Map()[Category(arc)] {
+		return true
+	}
+	return strings.HasSuffix(lower, "/savedvariables/"+strings.ToLower(AddonName)+".lua") // our own status note
+}
+
+// collect maps archive name -> local path for every file that takes part in the sync.
+func (s *Session) collect(opt Options) (map[string]string, error) {
+	files := map[string]string{}
+	for _, r := range s.roots(opt) {
+		if !isDir(r.Dir) {
+			continue
+		}
+		err := filepath.WalkDir(r.Dir, func(path string, d os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() || !d.Type().IsRegular() {
+				return nil
+			}
+			rel, err := filepath.Rel(r.Dir, path)
+			if err != nil {
+				return err
+			}
+			arc := r.Name + "/" + filepath.ToSlash(rel)
+			if !skipped(arc, opt) {
+				files[arc] = path
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+func sortedKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func fileHash(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func stateHash(files map[string]string) (string, error) {
+	h := sha256.New()
+	for _, arc := range sortedKeys(files) {
+		fh, err := fileHash(files[arc])
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(h, "%s\x00%s\n", arc, fh)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func fileCRC(path string) (uint32, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	h := crc32.NewIEEE()
+	if _, err := io.Copy(h, f); err != nil {
+		return 0, err
+	}
+	return h.Sum32(), nil
+}
+
+func isReadOnly(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().Perm()&0o200 == 0
+}
+
+// ---------------------------------------------------------------- backups on disk
+
+// Manifest is the record inside every backup.
+type Manifest struct {
+	PC        string          `json:"pc"`
+	Time      int64           `json:"time"`
+	Hash      string          `json:"hash"`
+	MadeUTC   string          `json:"made_utc"`
+	MadeLocal string          `json:"made_local"`
+	Game      string          `json:"game"`
+	Files     int             `json:"files"`
+	Bytes     int64           `json:"bytes"`
+	Roots     []string        `json:"roots"`
+	Opts      map[string]bool `json:"opts"`
+}
+
+func zipsIn(folder string) []string {
+	matches, _ := filepath.Glob(filepath.Join(folder, "*.zip"))
+	sort.Strings(matches)
+	return matches
+}
+
+// ListSnapshots returns the backups in the cloud folder, oldest first.
+func (s *Session) ListSnapshots() []string { return zipsIn(s.SnapshotDir()) }
+
+// LocalBackupList returns the safety copies made before restores, oldest first.
+func (s *Session) LocalBackupList() []string { return zipsIn(s.LocalBackups()) }
+
+// ReadManifest reads the record inside a backup.
+func ReadManifest(path string) (*Manifest, error) {
+	notYet := errf("The backup %s can't be read yet. Your cloud drive app may still be downloading it - "+
+		"wait for it to finish syncing and try again.", filepath.Base(path))
+	zr, err := zip.OpenReader(path)
+	if err != nil {
+		return nil, notYet
+	}
+	defer zr.Close()
+	for _, f := range zr.File {
+		if f.Name != ManifestName {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return nil, notYet
+		}
+		defer rc.Close()
+		var m Manifest
+		if json.NewDecoder(rc).Decode(&m) != nil {
+			return nil, notYet
+		}
+		if m.PC == "" {
+			m.PC = "?"
+		}
+		return &m, nil
+	}
+	return nil, notYet
+}
+
+func (s *Session) writeSnapshot(files map[string]string, digest string, folder string, opt Options) (string, error) {
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return "", err
+	}
+	// Names sort by time. Always sort after the newest existing backup, even if
+	// two PCs back up in the same second or their clocks disagree slightly.
+	when := time.Now().UTC().Truncate(time.Second)
+	if existing := zipsIn(folder); len(existing) > 0 {
+		name := filepath.Base(existing[len(existing)-1])
+		if len(name) >= 15 {
+			if newest, err := time.Parse("20060102-150405", name[:15]); err == nil && !newest.Before(when) {
+				when = newest.Add(time.Second)
+			}
+		}
+	}
+	target := filepath.Join(folder, when.Format("20060102-150405")+"_"+SafeName(s.Cfg.PCName)+".zip")
+	partial := strings.TrimSuffix(target, ".zip") + ".partial"
+	out, err := os.Create(partial)
+	if err != nil {
+		return "", err
+	}
+	fail := func(err error) (string, error) {
+		out.Close()
+		os.Remove(partial)
+		return "", err
+	}
+	zw := zip.NewWriter(out)
+	var total int64
+	for _, arc := range sortedKeys(files) {
+		info, err := os.Stat(files[arc])
+		if err != nil {
+			return fail(err)
+		}
+		header := &zip.FileHeader{Name: arc, Method: zip.Deflate, Modified: info.ModTime()}
+		w, err := zw.CreateHeader(header)
+		if err != nil {
+			return fail(err)
+		}
+		src, err := os.Open(files[arc])
+		if err != nil {
+			return fail(err)
+		}
+		n, err := io.Copy(w, src)
+		src.Close()
+		if err != nil {
+			return fail(err)
+		}
+		total += n
+	}
+	var rootNames []string
+	for _, r := range s.roots(opt) {
+		rootNames = append(rootNames, r.Name)
+	}
+	sort.Strings(rootNames)
+	now := time.Now()
+	manifest, _ := json.Marshal(Manifest{PC: s.Cfg.PCName, Time: now.Unix(), Hash: digest,
+		MadeUTC: now.UTC().Format("2006-01-02 15:04:05 UTC"), MadeLocal: now.Format("2006-01-02 15:04:05 -0700"),
+		Game: filepath.Base(s.Cfg.WowDir), Files: len(files), Bytes: total, Roots: rootNames, Opts: opt.Map()})
+	w, err := zw.Create(ManifestName)
+	if err != nil {
+		return fail(err)
+	}
+	if _, err := w.Write(manifest); err != nil {
+		return fail(err)
+	}
+	if err := zw.Close(); err != nil {
+		return fail(err)
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(partial)
+		return "", err
+	}
+	if err := os.Rename(partial, target); err != nil {
+		os.Remove(partial)
+		return "", err
+	}
+	return target, nil
+}
+
+func prune(folder string, keep int, except string) {
+	snaps := zipsIn(folder)
+	if keep < 1 || len(snaps) <= keep {
+		return
+	}
+	for _, old := range snaps[:len(snaps)-keep] {
+		if old != except {
+			os.Remove(old)
+		}
+	}
+}
+
+func (s *Session) saveState(digest, snapshotName string) error {
+	return writeJSON(s.stateFile(), state{LastHash: digest, LastSnapshot: snapshotName, Opts: s.Opt.Map()})
+}
+
+func (s *Session) loadState() state {
+	var st state
+	readJSON(s.stateFile(), &st)
+	return st
+}
+
+func (s *Session) snapshotCount() int {
+	if s.remote != nil {
+		return len(s.remote.names)
+	}
+	return len(s.ListSnapshots())
+}
+
+// writeStatus leaves a note the in-game addon reads at login (its SavedVariables file).
+func (s *Session) writeStatus(action, sourcePC string) {
+	accountRoot := filepath.Join(s.WtfDir(), "Account")
+	entries, err := os.ReadDir(accountRoot)
+	if err != nil {
+		return
+	}
+	body := fmt.Sprintf("SyncForeverDB = {\n\t[\"lastSync\"] = %d,\n\t[\"lastAction\"] = \"%s\",\n"+
+		"\t[\"lastPC\"] = \"%s\",\n\t[\"thisPC\"] = \"%s\",\n\t[\"snapshots\"] = %d,\n}\n",
+		time.Now().Unix(), action, SafeName(sourcePC), SafeName(s.Cfg.PCName), s.snapshotCount())
+	for _, entry := range entries {
+		if entry.IsDir() && entry.Name() != "SavedVariables" {
+			sv := filepath.Join(accountRoot, entry.Name(), "SavedVariables")
+			if os.MkdirAll(sv, 0o755) == nil {
+				os.WriteFile(filepath.Join(sv, AddonName+".lua"), []byte(body), 0o644)
+			}
+		}
+	}
+}
+
+// ---------------------------------------------------------------- backup and restore
+
+func (s *Session) doBackup(files map[string]string, digest string) error {
+	if err := s.requireGameClosed(false); err != nil {
+		return err
+	}
+	var err error
+	if files == nil {
+		if files, err = s.collect(s.Opt); err != nil {
+			return err
+		}
+	}
+	if len(files) == 0 {
+		return errf("No settings found in %s. Start the game once on this PC first.", s.WtfDir())
+	}
+	if digest == "" {
+		if digest, err = stateHash(files); err != nil {
+			return err
+		}
+	}
+	target, err := s.writeSnapshot(files, digest, s.SnapshotDir(), s.Opt)
+	if err != nil {
+		return err
+	}
+	if s.AfterSnapshot != nil {
+		s.AfterSnapshot()
+	}
+	// Make sure the copy is a consistent picture: nothing changed and the game didn't start meanwhile.
+	problem := ""
+	if name, err := s.FindGameProcess(s.Cfg.WowDir); err != nil {
+		problem = err.Error()
+	} else if name != "" {
+		problem = "WoW started during the backup"
+	} else if again, err := s.collect(s.Opt); err != nil {
+		problem = err.Error()
+	} else if now, err := stateHash(again); err != nil || now != digest {
+		problem = "Your settings changed during the backup"
+	}
+	if problem != "" {
+		os.Remove(target)
+		return errf("%s, so that backup was thrown away. Nothing else was changed; try again with the game closed.", problem)
+	}
+	prune(s.SnapshotDir(), s.Opt.Keep, "")
+	if err := s.saveState(digest, filepath.Base(target)); err != nil {
+		return err
+	}
+	s.writeStatus("backup", s.Cfg.PCName)
+	info, _ := os.Stat(target)
+	where := ""
+	if !s.usesWebDAV() {
+		where = " -> " + target
+	}
+	s.say("Backed up %d files (%s) at %s%s", len(files), HumanSize(info.Size()), WhenText(time.Now().Unix()), where)
+	return nil
+}
+
+// checkArchive returns every file in a backup after refusing anything that could land outside
+// the game's settings. Reading each entry in full also proves the backup is undamaged.
+func checkArchive(zr *zip.ReadCloser, snapshotName string) ([]*zip.File, error) {
+	var entries []*zip.File
+	seen := map[string]bool{}
+	for _, f := range zr.File {
+		if f.Name == ManifestName || strings.HasSuffix(f.Name, "/") {
+			continue
+		}
+		name := f.Name
+		lower := strings.ToLower(name)
+		if seen[lower] {
+			return nil, errf("The backup %s lists the same file twice; not restoring it.", snapshotName)
+		}
+		seen[lower] = true
+		parts := strings.Split(name, "/")
+		bad := len(parts) < 2 || (parts[0] != "WTF" && parts[0] != "AddOns") ||
+			strings.ContainsAny(name, "\\:\x00") || strings.HasPrefix(name, "/")
+		for _, part := range parts {
+			bad = bad || part == "" || part == "." || part == ".."
+		}
+		if bad {
+			return nil, errf("The backup %s contains an unexpected path (%q); not restoring it.", snapshotName, name)
+		}
+		rc, err := f.Open()
+		if err == nil {
+			_, err = io.Copy(io.Discard, rc)
+			rc.Close()
+		}
+		if err != nil {
+			return nil, errf("The backup %s is damaged or still downloading. Try again shortly.", snapshotName)
+		}
+		entries = append(entries, f)
+	}
+	return entries, nil
+}
+
+func inside(parent, child string) bool {
+	rel, err := filepath.Rel(parent, child)
+	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) &&
+		!filepath.IsAbs(rel)
+}
+
+func (s *Session) doRestore(snapshot string) error {
+	if err := s.requireGameClosed(false); err != nil {
+		return err
+	}
+	base := filepath.Base(snapshot)
+	manifest, err := ReadManifest(snapshot)
+	if err != nil {
+		return err
+	}
+	zr, err := zip.OpenReader(snapshot)
+	if err != nil {
+		return errf("The backup %s is damaged or still downloading. Try again shortly.", base)
+	}
+	defer zr.Close()
+	entries, err := checkArchive(zr, base)
+	if err != nil {
+		return err
+	}
+	snapRoots := map[string]bool{}
+	manifestRoots := manifest.Roots
+	if len(manifestRoots) == 0 {
+		manifestRoots = []string{"WTF"}
+	}
+	for _, r := range s.roots(s.Opt) {
+		for _, name := range manifestRoots {
+			if name == r.Name {
+				snapRoots[name] = true
+			}
+		}
+	}
+	var chosen []*zip.File
+	for _, f := range entries {
+		if snapRoots[strings.SplitN(f.Name, "/", 2)[0]] && !skipped(f.Name, s.Opt) {
+			chosen = append(chosen, f)
+		}
+	}
+	if len(chosen) == 0 {
+		return errf("The backup %s has no settings in it; not restoring it.", base)
+	}
+	mine := filepath.Base(s.Cfg.WowDir)
+	if flavorFolder.MatchString(manifest.Game) && flavorFolder.MatchString(mine) && !strings.EqualFold(manifest.Game, mine) {
+		answer, err := s.Ask(fmt.Sprintf("This backup was made from a different version of the game (%s) than the "+
+			"game folder on this PC (%s). Restoring it here may be a mistake.", manifest.Game, mine),
+			[]Choice{{"cancel", "Don't restore (check the game folder in Settings)"},
+				{"go", fmt.Sprintf("Restore into %s anyway", mine)}})
+		if err != nil {
+			return err
+		}
+		if answer != "go" {
+			return errf("Nothing was restored.")
+		}
+	}
+
+	current, err := s.collect(s.Opt)
+	if err != nil {
+		return err
+	}
+	if len(current) > 0 { // keep a local copy of what is about to be replaced
+		digest, err := stateHash(current)
+		if err != nil {
+			return err
+		}
+		saved, err := s.writeSnapshot(current, digest, s.LocalBackups(), s.Opt)
+		if err != nil {
+			return errf("Couldn't save this PC's current settings first (%v), so nothing was restored.", err)
+		}
+		check, err := zip.OpenReader(saved)
+		if err != nil || len(check.File) != len(current)+1 {
+			return errf("Couldn't save this PC's current settings first, so nothing was restored.")
+		}
+		_, err = checkArchive(check, filepath.Base(saved))
+		check.Close()
+		if err != nil {
+			return errf("Couldn't save this PC's current settings first, so nothing was restored.")
+		}
+		prune(s.LocalBackups(), 5, snapshot)
+		s.say("Saved this PC's current settings first -> %s", saved)
+	}
+	if s.AfterSnapshot != nil {
+		s.AfterSnapshot()
+	}
+
+	// Last look before touching the game's files.
+	if err := s.requireGameClosed(false); err != nil {
+		return err
+	}
+
+	wanted := map[string]bool{}
+	var leftAlone, damaged []string
+	for _, f := range chosen {
+		wanted[f.Name] = true
+		parts := strings.SplitN(f.Name, "/", 2)
+		rootDir := s.rootDir(parts[0])
+		dest := filepath.Join(rootDir, filepath.FromSlash(parts[1]))
+		if !inside(rootDir, dest) {
+			return errf("The backup %s contains an unexpected path (%q); stopped.", base, f.Name)
+		}
+		tmp := dest + ".syncforever-tmp"
+		if err := s.extract(f, dest, tmp); err != nil {
+			if _, isSync := err.(*SyncError); isSync || !isOSError(err) {
+				return err
+			}
+			os.Remove(tmp)
+			leftAlone = append(leftAlone, f.Name)
+			continue
+		}
+		// Read the file back from where it landed and compare it with the backup.
+		info, err := os.Stat(dest)
+		crc, crcErr := fileCRC(dest)
+		if err != nil || crcErr != nil || uint64(info.Size()) != f.UncompressedSize64 || crc != f.CRC32 {
+			damaged = append(damaged, f.Name)
+		}
+		os.Chtimes(dest, f.Modified, f.Modified)
+	}
+	if len(damaged) > 0 {
+		return errf("%d file(s) did not arrive intact in %s (first: %s). Your previous settings were saved before "+
+			"the restore; use Undo in 'Restore a backup...' (or the undo command) to put them back, then check the disk.",
+			len(damaged), filepath.Dir(s.WtfDir()), damaged[0])
+	}
+	// Remove what the backup doesn't have only after everything new is safely in place.
+	madeWith := map[string]bool{"include_addon_settings": true, "include_game_settings": true,
+		"include_config_wtf": false, "include_addons": false}
+	for _, name := range manifestRoots {
+		if name == "AddOns" {
+			madeWith["include_addons"] = true
+		}
+	}
+	for key, value := range manifest.Opts {
+		madeWith[key] = value
+	}
+	for _, arc := range sortedKeys(current) {
+		if !madeWith[Category(arc)] {
+			continue // the backup was made without this kind of file; leave this PC's alone
+		}
+		if snapRoots[strings.SplitN(arc, "/", 2)[0]] && !wanted[arc] {
+			if isReadOnly(current[arc]) || os.Remove(current[arc]) != nil {
+				leftAlone = append(leftAlone, arc)
+			}
+		}
+	}
+	after, err := s.collect(s.Opt)
+	if err != nil {
+		return err
+	}
+	digest, err := stateHash(after)
+	if err != nil {
+		return err
+	}
+	if err := s.saveState(digest, base); err != nil {
+		return err
+	}
+	s.writeStatus("restore", manifest.PC)
+	skippedWanted := 0
+	for _, name := range leftAlone {
+		if wanted[name] {
+			skippedWanted++
+		}
+	}
+	s.say("Restored %d files from %s's backup of %s (%s), each checked after copying.", len(chosen)-skippedWanted,
+		manifest.PC, WhenText(manifest.Time), HumanAge(manifest.Time))
+	for _, r := range s.roots(s.Opt) {
+		if !snapRoots[r.Name] {
+			continue
+		}
+		for _, f := range chosen {
+			if strings.HasPrefix(f.Name, r.Name+"/") {
+				kind := "Settings"
+				if r.Name == "AddOns" {
+					kind = "Addons"
+				}
+				s.say("  %s restored into: %s", kind, r.Dir)
+				break
+			}
+		}
+	}
+	if len(leftAlone) > 0 {
+		sort.Strings(leftAlone)
+		shown := leftAlone
+		more := ""
+		if len(shown) > 5 {
+			shown, more = shown[:5], "..."
+		}
+		s.say("Left %d file(s) alone because they are read-only or in use: %s%s", len(leftAlone), strings.Join(shown, ", "), more)
+	}
+	return nil
+}
+
+func isOSError(err error) bool {
+	switch err.(type) {
+	case *os.PathError, *os.LinkError, *os.SyscallError:
+		return true
+	}
+	return false
+}
+
+// extract writes one backup entry next to its destination and then swaps it in.
+func (s *Session) extract(f *zip.File, dest, tmp string) error {
+	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
+		return err
+	}
+	rc, err := f.Open()
+	if err != nil {
+		return errf("The backup entry %s can't be read.", f.Name)
+	}
+	defer rc.Close()
+	out, err := os.Create(tmp)
+	if err != nil {
+		return err
+	}
+	if s.CopyHook != nil {
+		_, err = s.CopyHook(f.Name, out, rc)
+	} else {
+		_, err = io.Copy(out, rc)
+	}
+	if cerr := out.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && isReadOnly(dest) {
+		err = &os.PathError{Op: "replace", Path: dest, Err: os.ErrPermission} // read-only on purpose
+	}
+	if err == nil {
+		err = os.Rename(tmp, dest)
+	}
+	if err != nil {
+		os.Remove(tmp)
+	}
+	return err
+}

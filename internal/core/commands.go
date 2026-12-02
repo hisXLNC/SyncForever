@@ -1,0 +1,811 @@
+package core
+
+import (
+	"fmt"
+	"io/fs"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// OpenSession loads this PC's setup and the shared options, fetching from the NAS if one is used.
+func (a *App) OpenSession(needAll bool) (*Session, error) {
+	cfg := a.LoadConfig()
+	if cfg == nil {
+		return nil, errf("Not set up on this PC yet. Open SyncForever and fill in Settings (or run: setup).")
+	}
+	s := &Session{App: a, Cfg: *cfg}
+	if s.usesWebDAV() {
+		if err := s.remotePull(needAll); err != nil {
+			return nil, err
+		}
+	}
+	s.Opt, _ = loadOptions(s.optionsFile())
+	return s, nil
+}
+
+// Close uploads anything new to the NAS, if one is used.
+func (s *Session) Close() error {
+	if s.usesWebDAV() {
+		return s.remotePush()
+	}
+	return nil
+}
+
+// checkFolders makes sure the places SyncForever reads from and restores into are really there.
+// Without this, a moved game or an unplugged drive would make a restore build a fresh settings
+// folder in the wrong place.
+func (s *Session) checkFolders() error {
+	const hint = "Nothing was changed. Was the game moved or a drive unplugged? Choose the folder again in Settings."
+	wow := s.Cfg.WowDir
+	if !isDir(wow) {
+		return errf("The game folder is missing: %s\n%s", wow, hint)
+	}
+	if !LooksLikeGameFolder(wow) {
+		return errf("This doesn't look like a WoW game folder any more: %s\n%s", wow, hint)
+	}
+	if s.Cfg.WtfDir != "" && !isDir(s.Cfg.WtfDir) {
+		return errf("The settings (WTF) folder chosen in Settings is missing: %s\n%s", s.Cfg.WtfDir, hint)
+	}
+	if s.Cfg.AddonsDir != "" && !isDir(s.Cfg.AddonsDir) {
+		return errf("The addons folder chosen in Settings is missing: %s\n%s", s.Cfg.AddonsDir, hint)
+	}
+	return nil
+}
+
+func (s *Session) newestWrite() time.Time {
+	var newest time.Time
+	for _, r := range s.roots(s.Opt) {
+		filepath.WalkDir(r.Dir, func(_ string, d os.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			if info, err := d.Info(); err == nil && info.ModTime().After(newest) {
+				newest = info.ModTime()
+			}
+			return nil
+		})
+	}
+	return newest
+}
+
+// requireGameClosed refuses to go on while WoW is running. There is deliberately no way to override this.
+func (s *Session) requireGameClosed(settle bool) error {
+	if err := s.checkFolders(); err != nil {
+		return err
+	}
+	name, err := s.FindGameProcess(s.Cfg.WowDir)
+	if err != nil {
+		return err
+	}
+	if name != "" {
+		return errf("WoW is running (%s). Nothing was synced. Close the game first - it rewrites "+
+			"its settings when it exits, so syncing now could lose or mix up your settings.", name)
+	}
+	if !settle || s.Settle <= 0 {
+		return nil
+	}
+	// The game writes its settings as it exits; give a just-closed game time to finish.
+	waited := 0
+	for ; waited < 30; waited++ {
+		age := time.Since(s.newestWrite())
+		if age < 0 || age >= s.Settle {
+			break
+		}
+		if waited == 0 {
+			s.say("Settings were saved a moment ago; waiting for them to settle...")
+		}
+		time.Sleep(time.Second)
+	}
+	if waited > 0 {
+		if name, err := s.FindGameProcess(s.Cfg.WowDir); err != nil || name != "" {
+			return errf("WoW started while waiting. Nothing was synced.")
+		}
+	}
+	return nil
+}
+
+func sameFlags(a, b map[string]bool) bool {
+	for _, key := range optionKeys {
+		if a[key] != b[key] {
+			return false
+		}
+	}
+	return true
+}
+
+// Sync backs up or restores, whichever is needed. prefer ("cloud" or "local") answers the
+// question of which side wins when both changed; empty means ask.
+func (s *Session) Sync(prefer string) error {
+	if err := s.requireGameClosed(true); err != nil {
+		return err
+	}
+	st := s.loadState()
+	files, err := s.collect(s.Opt)
+	if err != nil {
+		return err
+	}
+	digest := ""
+	if len(files) > 0 {
+		if digest, err = stateHash(files); err != nil {
+			return err
+		}
+	}
+	snaps := s.ListSnapshots()
+	latest := ""
+	if len(snaps) > 0 {
+		latest = snaps[len(snaps)-1]
+	}
+
+	needsBackup := digest != "" && digest != st.LastHash
+	localChanged := needsBackup
+	if needsBackup && st.Opts != nil && !sameFlags(st.Opts, s.Opt.Map()) {
+		// An option was switched; only count real edits, judged by the old file set.
+		oldFiles, err := s.collect(optionsFromMap(st.Opts, s.Opt))
+		if err != nil {
+			return err
+		}
+		localChanged = false
+		if len(oldFiles) > 0 {
+			oldDigest, err := stateHash(oldFiles)
+			if err != nil {
+				return err
+			}
+			localChanged = oldDigest != st.LastHash
+		}
+	}
+	cloudChanged := latest != "" && filepath.Base(latest) != st.LastSnapshot
+
+	switch {
+	case cloudChanged:
+		manifest, err := ReadManifest(latest)
+		if err != nil {
+			return err
+		}
+		if digest != "" && manifest.Hash == digest {
+			if err := s.saveState(digest, filepath.Base(latest)); err != nil {
+				return err
+			}
+			s.say("Already up to date.")
+			return nil
+		}
+		if !localChanged {
+			return s.doRestore(latest)
+		}
+		choice := prefer
+		if choice == "" {
+			choice, err = s.Ask(fmt.Sprintf("Both this PC and the cloud have changes. The newest cloud backup is from "+
+				"%s, made %s (%s).", manifest.PC, WhenText(manifest.Time), HumanAge(manifest.Time)),
+				[]Choice{{"cloud", "Use the cloud backup (this PC's settings are saved locally first)"},
+					{"local", "Keep this PC's settings and upload them as the newest backup"},
+					{"skip", "Do nothing for now"}})
+			if err != nil {
+				return err
+			}
+		}
+		switch choice {
+		case "cloud":
+			return s.doRestore(latest)
+		case "local":
+			return s.doBackup(files, digest)
+		}
+		s.say("Nothing changed.")
+	case needsBackup:
+		return s.doBackup(files, digest)
+	case digest == "" && latest == "":
+		return errf("Nothing to sync yet: no settings on this PC and no backups in the cloud folder. " +
+			"Start the game once, close it, then run sync again.")
+	default:
+		s.say("Already up to date.")
+	}
+	return nil
+}
+
+// Backup uploads this PC's settings as a new backup.
+func (s *Session) Backup() error {
+	if err := s.requireGameClosed(true); err != nil {
+		return err
+	}
+	return s.doBackup(nil, "")
+}
+
+// BackupInfo describes one backup that can be restored.
+type BackupInfo struct {
+	Path  string `json:"path"`
+	Label string `json:"label"`
+	When  string `json:"when"`
+	Age   string `json:"age"`
+	PC    string `json:"pc"`
+	Size  string `json:"size"`
+	Files int    `json:"files"`
+	Undo  bool   `json:"undo"`
+}
+
+// RestoreChoices lists what can be restored: the newest 15 backups, newest first, then the
+// safety copies made before earlier restores.
+func (s *Session) RestoreChoices() ([]BackupInfo, error) {
+	var list []BackupInfo
+	snaps := s.ListSnapshots()
+	if len(snaps) > 15 {
+		snaps = snaps[len(snaps)-15:]
+	}
+	for i := len(snaps) - 1; i >= 0; i-- {
+		m, err := ReadManifest(snaps[i])
+		if err != nil {
+			return nil, err
+		}
+		info, _ := os.Stat(snaps[i])
+		size := HumanSize(info.Size())
+		list = append(list, BackupInfo{Path: snaps[i], When: LongWhen(m.Time), Age: HumanAge(m.Time), PC: m.PC,
+			Size: size, Files: m.Files,
+			Label: fmt.Sprintf("%s  -  %s, from %s, %s", LongWhen(m.Time), HumanAge(m.Time), m.PC, size)})
+	}
+	undo := s.LocalBackupList()
+	for i := len(undo) - 1; i >= 0; i-- {
+		m, err := ReadManifest(undo[i])
+		if err != nil {
+			continue
+		}
+		info, _ := os.Stat(undo[i])
+		list = append(list, BackupInfo{Path: undo[i], When: LongWhen(m.Time), Age: HumanAge(m.Time), PC: m.PC,
+			Size: HumanSize(info.Size()), Files: m.Files, Undo: true,
+			Label: fmt.Sprintf("Undo: this PC's settings from before a restore on %s (%s)", LongWhen(m.Time), HumanAge(m.Time))})
+	}
+	return list, nil
+}
+
+func (s *Session) restoreAndShare(chosen, latest string) error {
+	if err := s.doRestore(chosen); err != nil {
+		return err
+	}
+	if chosen != latest {
+		// These settings are now the ones wanted everywhere, so make them the newest backup.
+		s.say("Saving these settings as the newest backup so your other PCs get them too.")
+		return s.doBackup(nil, "")
+	}
+	return nil
+}
+
+func (s *Session) latestSnapshot() string {
+	if snaps := s.ListSnapshots(); len(snaps) > 0 {
+		return snaps[len(snaps)-1]
+	}
+	return ""
+}
+
+func (s *Session) noBackups() error {
+	return errf("No backups found in %s. If you just set up a new PC, wait for your cloud drive app "+
+		"to finish syncing.", s.StorageLabel())
+}
+
+// Restore replaces this PC's settings with the newest backup, or with one the player picks.
+func (s *Session) Restore(pick bool) error {
+	if err := s.requireGameClosed(true); err != nil {
+		return err
+	}
+	latest := s.latestSnapshot()
+	if !pick {
+		if latest == "" {
+			return s.noBackups()
+		}
+		return s.restoreAndShare(latest, latest)
+	}
+	list, err := s.RestoreChoices()
+	if err != nil {
+		return err
+	}
+	if len(list) == 0 {
+		return s.noBackups()
+	}
+	choices := make([]Choice, len(list))
+	for i, item := range list {
+		choices[i] = Choice{item.Path, item.Label}
+	}
+	chosen, err := s.Ask(fmt.Sprintf("Which backup do you want to restore into %s?", s.WtfDir()), choices)
+	if err != nil {
+		return err
+	}
+	return s.RestoreFrom(chosen)
+}
+
+// RestoreFrom restores one particular backup; it must be one of RestoreChoices.
+func (s *Session) RestoreFrom(path string) error {
+	if err := s.requireGameClosed(true); err != nil {
+		return err
+	}
+	known := false
+	for _, candidate := range append(s.ListSnapshots(), s.LocalBackupList()...) {
+		known = known || candidate == path
+	}
+	if !known {
+		return errf("That backup isn't there any more. Nothing was restored.")
+	}
+	return s.restoreAndShare(path, s.latestSnapshot())
+}
+
+// Undo puts back this PC's settings from before the last restore.
+func (s *Session) Undo() error {
+	if err := s.requireGameClosed(true); err != nil {
+		return err
+	}
+	undo := s.LocalBackupList()
+	if len(undo) == 0 {
+		return errf("There is nothing to undo: no restore has replaced settings on this PC yet.")
+	}
+	return s.restoreAndShare(undo[len(undo)-1], "")
+}
+
+// List prints the backups.
+func (s *Session) List() error {
+	snaps := s.ListSnapshots()
+	if len(snaps) == 0 {
+		s.say("No backups yet in %s", s.StorageLabel())
+		return nil
+	}
+	var total int64
+	for i := len(snaps) - 1; i >= 0; i-- {
+		m, err := ReadManifest(snaps[i])
+		if err != nil {
+			return err
+		}
+		info, _ := os.Stat(snaps[i])
+		total += info.Size()
+		s.say("%s  %-20s %5d files  %10s", WhenText(m.Time), m.PC, m.Files, HumanSize(info.Size()))
+	}
+	s.say("%d backups, %s in total (keeping the newest %d).", len(snaps), HumanSize(total), s.Opt.Keep)
+	return nil
+}
+
+// Status is a summary of where things stand.
+type Status struct {
+	Files        int    `json:"files"`
+	Bytes        int64  `json:"bytes"`
+	Backups      int    `json:"backups"`
+	LatestPC     string `json:"latest_pc"`
+	LatestTime   int64  `json:"latest_time"`
+	LocalChanged bool   `json:"local_changed"`
+	CloudChanged bool   `json:"cloud_changed"`
+	GameRunning  bool   `json:"game_running"`
+}
+
+func (s *Session) Status() (Status, error) {
+	st := s.loadState()
+	files, err := s.collect(s.Opt)
+	if err != nil {
+		return Status{}, err
+	}
+	out := Status{Files: len(files), Backups: s.snapshotCount(), GameRunning: s.GameRunning(s.Cfg.WowDir)}
+	for _, path := range files {
+		if info, err := os.Stat(path); err == nil {
+			out.Bytes += info.Size()
+		}
+	}
+	digest := ""
+	if len(files) > 0 {
+		if digest, err = stateHash(files); err != nil {
+			return Status{}, err
+		}
+		out.LocalChanged = digest != st.LastHash
+	}
+	if latest := s.latestSnapshot(); latest != "" {
+		m, err := ReadManifest(latest)
+		if err != nil {
+			return Status{}, err
+		}
+		out.LatestPC, out.LatestTime = m.PC, m.Time
+		out.CloudChanged = filepath.Base(latest) != st.LastSnapshot
+		if out.CloudChanged && digest != "" && m.Hash == digest {
+			out.CloudChanged, out.LocalChanged = false, false // this PC already matches the newest backup
+		}
+	}
+	return out, nil
+}
+
+func yesNo(value bool) string {
+	if value {
+		return "yes"
+	}
+	return "no"
+}
+
+func (s *Session) PrintStatus() error {
+	st, err := s.Status()
+	if err != nil {
+		return err
+	}
+	s.say("Game folder : %s", s.Cfg.WowDir)
+	s.say("Settings in : %s", s.WtfDir())
+	s.say("Addons in   : %s", s.AddonsDir())
+	s.say("Backups in  : %s", s.StorageLabel())
+	s.say("This PC     : %s", s.Cfg.PCName)
+	s.printOptions()
+	s.say("Settings    : %d files, %s", st.Files, HumanSize(st.Bytes))
+	if st.LatestPC != "" {
+		s.say("Newest backup: %s (%s), from %s (%d kept)", WhenText(st.LatestTime), HumanAge(st.LatestTime),
+			st.LatestPC, st.Backups)
+	} else {
+		s.say("Newest backup: none yet")
+	}
+	s.say("Unsynced changes on this PC: %s", yesNo(st.LocalChanged))
+	s.say("Newer backup waiting: %s", yesNo(st.CloudChanged))
+	s.say("Game running: %s", yesNo(st.GameRunning))
+	return nil
+}
+
+func onOff(value bool) string {
+	if value {
+		return "on"
+	}
+	return "off"
+}
+
+func (s *Session) printOptions() {
+	var parts []string
+	for _, name := range OptionNames {
+		parts = append(parts, name+" "+onOff(s.Opt.Get(name)))
+	}
+	s.say("Syncing     : %s, keep %d", strings.Join(parts, ", "), s.Opt.Keep)
+}
+
+// PrintOptions explains the sync options.
+func (s *Session) PrintOptions() error {
+	s.printOptions()
+	for _, name := range OptionNames {
+		s.say("  %-15s %s", name, OptionHelp[name])
+	}
+	s.say("  %-15s how many backups to keep", "keep")
+	s.say("Change with:  set addon-settings off   |   set graphics on   |   set keep 14")
+	s.say("These apply to every PC (stored with the backups in %s).", s.StorageLabel())
+	return nil
+}
+
+// Set changes one shared option, e.g. Set("graphics", "on") or Set("keep", "14").
+func (s *Session) Set(name, value string) error {
+	name, value = strings.ToLower(name), strings.ToLower(value)
+	if alias, ok := optionAliases[name]; ok {
+		name = alias
+	}
+	if name == "keep" {
+		count, err := strconv.Atoi(value)
+		if err != nil {
+			return errf("Use a number, e.g.  set keep 14")
+		}
+		return s.SetKeep(count)
+	}
+	key, ok := optionKeys[name]
+	if !ok || (value != "on" && value != "off") {
+		return errf("Use:  set <%s> on|off   or   set keep <number>", strings.Join(OptionNames, " | "))
+	}
+	flags := s.Opt.Map()
+	flags[key] = value == "on"
+	anyOn := false
+	for _, on := range flags {
+		anyOn = anyOn || on
+	}
+	if !anyOn {
+		return errf("That is the only thing still switched on. Leave at least one kind of file to sync.")
+	}
+	s.Opt = optionsFromMap(flags, s.Opt)
+	if err := s.saveSharedOptions(); err != nil {
+		return err
+	}
+	s.printOptions()
+	s.say("This applies to every PC from its next sync.")
+	if name == "graphics" && value == "on" {
+		s.say("Note: all PCs will now share one set of graphics settings, including resolution.")
+	}
+	if name == "addon-files" && value == "on" {
+		s.say("Note: backups get much larger (often hundreds of MB each).")
+	}
+	if value == "off" {
+		s.say("Note: files of that kind stay as they are on each PC; they are just no longer synced.")
+	}
+	return nil
+}
+
+// SetKeep sets how many backups are kept.
+func (s *Session) SetKeep(count int) error {
+	if count < 1 {
+		return errf("Keep at least 1 backup.")
+	}
+	s.Opt.Keep = count
+	if err := s.saveSharedOptions(); err != nil {
+		return err
+	}
+	if !s.usesWebDAV() { // on a NAS, the upload step removes the extra ones
+		prune(s.SnapshotDir(), count, "")
+	}
+	s.say("Keeping the newest %d backups.", count)
+	return nil
+}
+
+func (s *Session) launch(exe string) error {
+	cmd := exec.Command(exe)
+	if s.Mac {
+		cmd = exec.Command("open", exe)
+	}
+	cmd.Dir = s.Cfg.WowDir
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go cmd.Wait()
+	return nil
+}
+
+// Play syncs, starts the game, waits for it to close and syncs again.
+// With waitOnly it only does the last two (the game is already running).
+func (s *Session) Play(prefer string, waitOnly, noLaunch bool) error {
+	wow := s.Cfg.WowDir
+	s.clearCancel()
+	if waitOnly {
+		if !s.GameRunning(wow) {
+			s.say("WoW isn't running, so syncing now.")
+			return s.Sync(prefer)
+		}
+		if err := s.Close(); err != nil {
+			return err
+		}
+		s.say("WoW is running. Your settings will be backed up when you quit. Leave this open.")
+	} else {
+		if err := s.Sync(prefer); err != nil {
+			return err
+		}
+		if err := s.Close(); err != nil {
+			return err
+		}
+		launched := false
+		if exes := s.GameExecutables(wow); len(exes) > 0 && !noLaunch {
+			if err := s.launch(exes[0]); err != nil {
+				s.say("Couldn't start the game automatically (%v).", err)
+			} else {
+				launched = true
+				s.say("Starting %s...", filepath.Base(exes[0]))
+			}
+		}
+		if !launched {
+			s.say("Start WoW Forever now (from Battle.net as usual).")
+		}
+		s.say("Waiting for the game to start. Leave this open; your settings are backed up when you quit.")
+		deadline := time.Now().Add(15 * time.Minute)
+		for {
+			if name, err := s.FindGameProcess(wow); err == nil && name != "" {
+				break
+			}
+			if time.Now().After(deadline) {
+				return errf("The game didn't start within 15 minutes; nothing more to do.")
+			}
+			if s.sleepOrCancel(s.PollEvery) {
+				return errf("Stopped waiting for the game.")
+			}
+		}
+		s.say("Game is running. Have fun!")
+	}
+	for s.GameRunning(wow) { // "can't tell" counts as running, so this never syncs on a guess
+		if s.sleepOrCancel(s.PollEvery) {
+			return errf("Stopped waiting. Your settings will be backed up at the next sync.")
+		}
+	}
+	s.say("Game closed. Backing up...")
+	if s.usesWebDAV() {
+		if err := s.remotePull(false); err != nil {
+			return err
+		}
+		s.Opt, _ = loadOptions(s.optionsFile())
+	}
+	return s.Sync(prefer)
+}
+
+// ---------------------------------------------------------------- setup
+
+// InstallAddon copies the in-game addon into the addons folder.
+func (a *App) InstallAddon(addonsDir string) error {
+	if a.AddonFS == nil {
+		return nil
+	}
+	dest := filepath.Join(addonsDir, AddonName)
+	err := fs.WalkDir(a.AddonFS, AddonName, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(addonsDir, filepath.FromSlash(path))
+		if d.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		data, err := fs.ReadFile(a.AddonFS, path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err != nil {
+		return errf("Couldn't install the in-game addon into %s (%v). Syncing still works without it.", dest, err)
+	}
+	a.say("Installed the in-game addon -> %s", dest)
+	return nil
+}
+
+func absolute(text string) string {
+	text = strings.TrimSpace(text)
+	if strings.HasPrefix(text, "~") {
+		if home, err := os.UserHomeDir(); err == nil {
+			text = filepath.Join(home, strings.TrimLeft(text[1:], `/\`))
+		}
+	}
+	if abs, err := filepath.Abs(text); err == nil {
+		return abs
+	}
+	return text
+}
+
+func (a *App) samePath(x, y string) bool {
+	if a.Windows {
+		return strings.EqualFold(filepath.Clean(x), filepath.Clean(y))
+	}
+	return filepath.Clean(x) == filepath.Clean(y)
+}
+
+// customFolder checks a folder the player picked in place of the standard one; it returns ""
+// for the standard one. Restoring replaces what is in these folders, so a folder that isn't
+// clearly the game's own is refused.
+func (a *App) customFolder(value, standard, mustBeNamed, what string) (string, error) {
+	if strings.TrimSpace(value) == "" {
+		return "", nil
+	}
+	chosen := absolute(value)
+	if a.samePath(chosen, standard) {
+		return "", nil
+	}
+	if !strings.EqualFold(filepath.Base(chosen), mustBeNamed) {
+		return "", errf("The %s folder must be the one named %s. You chose: %s", what, mustBeNamed, chosen)
+	}
+	if !isDir(chosen) {
+		return "", errf("The %s folder doesn't exist: %s", what, chosen)
+	}
+	return chosen, nil
+}
+
+// Setup is what the player fills in on the Settings page.
+type Setup struct {
+	Wow, Cloud, PCName string
+	Storage            string // "folder" or "webdav"
+	WebDAV             *WebDAV
+	WtfDir, AddonsDir  string          // empty for the standard folders
+	Keep               int             // 0 leaves it as it is
+	Switches           map[string]bool // by stored name (include_...); missing ones are left as they are
+	NoAddon            bool
+}
+
+// SaveSetup validates and stores this PC's setup. It reports whether this is the first PC
+// to use the backup location.
+func (a *App) SaveSetup(in Setup) (*Session, bool, error) {
+	if strings.TrimSpace(in.Wow) == "" || !isDir(absolute(in.Wow)) {
+		return nil, false, errf("The game folder doesn't exist: %s", in.Wow)
+	}
+	wow := absolute(in.Wow)
+	if !LooksLikeGameFolder(wow) {
+		return nil, false, errf("That doesn't look like a WoW game folder: %s\nChoose the folder that holds the "+
+			"game program and its WTF and Interface folders, for example ...\\World of Warcraft\\_forever_", wow)
+	}
+	name := in.PCName
+	if strings.TrimSpace(name) == "" {
+		name, _ = os.Hostname()
+	}
+	storage := in.Storage
+	if storage != "webdav" {
+		storage = "folder"
+	}
+	s := &Session{App: a, Cfg: Config{WowDir: wow, PCName: SafeName(name), Storage: storage}}
+	var err error
+	if s.Cfg.WtfDir, err = a.customFolder(in.WtfDir, filepath.Join(wow, "WTF"), "WTF", "settings"); err != nil {
+		return nil, false, err
+	}
+	if s.Cfg.AddonsDir, err = a.customFolder(in.AddonsDir, filepath.Join(wow, "Interface", "AddOns"), "AddOns", "addons"); err != nil {
+		return nil, false, err
+	}
+	if storage == "webdav" {
+		if in.WebDAV == nil {
+			return nil, false, errf("The NAS address is missing.")
+		}
+		dav := *in.WebDAV
+		dav.URL = strings.TrimRight(strings.TrimSpace(dav.URL), "/")
+		s.Cfg.WebDAV = &dav
+		s.Cfg.CloudDir = a.webdavCache()
+		if err := s.remotePull(false); err != nil { // proves the address, user name and password work
+			return nil, false, err
+		}
+	} else {
+		if strings.TrimSpace(in.Cloud) == "" || !isDir(absolute(in.Cloud)) {
+			return nil, false, errf("The backup folder doesn't exist: %s", in.Cloud)
+		}
+		s.Cfg.CloudDir = absolute(in.Cloud)
+		if err := os.MkdirAll(s.SnapshotDir(), 0o755); err != nil {
+			return nil, false, errf("Couldn't create a folder for the backups in %s (%v).", s.Cfg.CloudDir, err)
+		}
+	}
+	opt, existed := loadOptions(s.optionsFile())
+	if in.Keep >= 1 {
+		opt.Keep = in.Keep
+	}
+	opt = optionsFromMap(in.Switches, opt)
+	if !opt.AddonSettings && !opt.GameSettings && !opt.Graphics && !opt.AddonFiles {
+		return nil, false, errf("Leave at least one kind of file to sync switched on.")
+	}
+	s.Opt = opt
+	if err := s.saveSharedOptions(); err != nil {
+		return nil, false, err
+	}
+	if err := s.Close(); err != nil {
+		return nil, false, err
+	}
+	if err := writeJSON(a.ConfigFile(), s.Cfg); err != nil { // written owner-only: it may hold the NAS password
+		return nil, false, err
+	}
+	if !in.NoAddon {
+		if err := a.InstallAddon(s.AddonsDir()); err != nil {
+			a.say("%v", err)
+		}
+	}
+	return s, !existed, nil
+}
+
+// SnapshotCount is how many backups there are.
+func (s *Session) SnapshotCount() int { return s.snapshotCount() }
+
+// Args are the extras a command can take.
+type Args struct {
+	Prefer   string // "cloud" or "local": which side wins if both changed
+	Pick     bool   // restore: choose a backup instead of taking the newest
+	NoLaunch bool   // play: don't start the game
+	Option   string // set
+	Value    string // set
+	Count    int    // keep
+}
+
+// Commands are the names Run understands.
+var Commands = []string{"sync", "play", "watch", "backup", "restore", "undo", "list", "status", "options", "set", "keep"}
+
+// Run carries out one command with the storage opened before and uploaded after.
+func (a *App) Run(command string, args Args) error {
+	known := false
+	for _, name := range Commands {
+		known = known || name == command
+	}
+	if !known {
+		return errf("Unknown command: %s", command)
+	}
+	s, err := a.OpenSession(command == "list" || (command == "restore" && args.Pick))
+	if err != nil {
+		return err
+	}
+	switch command {
+	case "sync":
+		err = s.Sync(args.Prefer)
+	case "play":
+		err = s.Play(args.Prefer, false, args.NoLaunch)
+	case "watch":
+		err = s.Play(args.Prefer, true, true)
+	case "backup":
+		err = s.Backup()
+	case "restore":
+		err = s.Restore(args.Pick)
+	case "undo":
+		err = s.Undo()
+	case "list":
+		err = s.List()
+	case "status":
+		err = s.PrintStatus()
+	case "options":
+		err = s.PrintOptions()
+	case "set":
+		err = s.Set(args.Option, args.Value)
+	case "keep":
+		err = s.SetKeep(args.Count)
+	}
+	if closeErr := s.Close(); err == nil {
+		err = closeErr
+	}
+	return err
+}

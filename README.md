@@ -8,7 +8,7 @@ Back up your World of Warcraft: Forever settings and addon settings, keep them i
 
 It has two parts:
 
-- **The SyncForever app** (started with `SyncForever.bat`) does the syncing. It runs outside the game because addons can't touch the internet or your disk.
+- **The SyncForever app** (`SyncForever.exe`) does the syncing. It runs outside the game because addons can't touch the internet or your disk.
 - **The in-game addon** (`SyncForever`) tells you at login when your settings were last backed up. Type `/syncforever` for details.
 
 > **Status: beta.** The sync logic is covered by automated tests on Windows, macOS and Linux, but it is new and has had little use against the real game. Run the [self-test](#check-it-on-your-pc) first, and keep your own copy of your `WTF` folder until you trust it.
@@ -17,26 +17,26 @@ SyncForever is a fan project. It is not affiliated with or endorsed by Blizzard 
 
 ## Download
 
-1. Press the green **Code** button on [the project page](https://github.com/hisXLNC/SyncForever) and choose **Download ZIP**, or take the zip from [Releases](https://github.com/hisXLNC/SyncForever/releases) when there is one.
-2. Unzip it anywhere, for example into your Documents folder.
+Get `SyncForever.exe` from the [Releases page](https://github.com/hisXLNC/SyncForever/releases) and put it anywhere, for example on your Desktop. There is nothing to install and nothing else to download.
+
+- Windows may show "Windows protected your PC" the first time, because the program is new and not signed. Choose **More info**, then **Run anyway**.
+- Mac and Linux builds are on the same page. On a Mac, right-click the file and choose **Open** the first time.
 
 ## What you need
 
-- Somewhere to keep the backups: a cloud drive app (OneDrive, Google Drive, Dropbox, iCloud Drive) or your own NAS such as a Synology.
-- Python 3.10 or newer on each PC, from <https://www.python.org/downloads/>. On Windows, tick "Add python.exe to PATH" in the installer.
+Somewhere to keep the backups: a cloud drive app (OneDrive, Google Drive, Dropbox, iCloud Drive) or your own NAS such as a Synology.
 
 ## Set up (do this once on each PC)
 
-1. Copy this whole folder to the PC.
-2. Double-click `SyncForever.bat`. The SyncForever window opens with its Settings page.
-3. Choose the game folder, a name for the PC, and where backups are stored. It suggests the folders it finds.
-4. Press **Save**, then **Sync now**.
+1. Double-click `SyncForever.exe`. The SyncForever window opens with its Settings page.
+2. Choose the game folder, a name for the PC, and where backups are stored. It suggests the folders it finds.
+3. Press **Save**, then **Sync now**.
 
 The game folder is the one that contains `WTF` and `Interface`, for example `C:\Program Files (x86)\World of Warcraft\_forever_`.
 
 Saving also copies the in-game addon into `Interface\AddOns`.
 
-On Mac or Linux, open the window with `python3 syncforever.py gui`.
+The window is shown by Microsoft Edge or Chrome in a window of its own (Edge is part of Windows). It is a page that exists only on your PC; nothing in it is on the internet.
 
 ## Daily use
 
@@ -46,7 +46,7 @@ Open SyncForever and press **Sync & Play** instead of using your usual game shor
 2. Start the game, or wait for you to start it from Battle.net.
 3. Back up your settings when you quit.
 
-Leave the window open while you play.
+You can leave the window open or close it while you play. If you close it, SyncForever keeps running quietly until the game closes and the backup is made.
 
 The window also shows whether anything is waiting to sync, lets you restore an older backup, and has the options for what to sync.
 
@@ -80,11 +80,10 @@ Things to know:
 
 ## Commands
 
-Everything in the window is also available from a terminal in this folder (on Windows, `SyncForever.bat` followed by the command; elsewhere `python3 syncforever.py`):
+Everything in the window is also available from a terminal. On Windows, download `syncforever-cli.exe` from the Releases page for this (`SyncForever.exe` is the window and prints nothing in a terminal); on Mac and Linux the one program does both.
 
 | Command | What it does |
 |---|---|
-| `gui` | Open the window. This is what a double-click does. |
 | `play` | Sync, start the game, back up when you quit. |
 | `sync` | Back up or restore, whichever is needed. |
 | `backup` | Upload this PC's settings as a new backup. |
@@ -96,7 +95,7 @@ Everything in the window is also available from a terminal in this folder (on Wi
 | `undo` | Put back this PC's settings from before the last restore. |
 | `watch` | The game is already running: back up when it closes. |
 | `selftest` | Check that SyncForever works on this PC, without touching the game. |
-| `setup` | Set up from the terminal. `setup --help` lists the NAS flags. |
+| `setup` | Set up from the terminal. `setup --help` lists the choices. |
 
 ## Where backups go
 
@@ -144,7 +143,7 @@ SyncForever only ever writes inside the game's `WTF` settings folder, plus `Inte
 
 **Restores go to the right place.**
 
-- Settings are restored into this PC's own `WTF` folder (or the one chosen in Settings), and addons into its `AddOns` folder. The window shows the settings folder under its title, and every restore reports where it put things.
+- Settings are restored into this PC's own `WTF` folder (or the one chosen in Settings), and addons into its `AddOns` folder. The restore dialog names the folder before you confirm, and every restore reports where it put things.
 - If the game folder or a chosen folder is missing, for example after moving the game or unplugging a drive, SyncForever stops and changes nothing. It never rebuilds a settings folder somewhere else.
 - A folder that doesn't look like a WoW game folder is refused in Settings.
 - Each restored file is read back and compared with the backup. If anything didn't arrive intact, it says so and points you to Undo.
@@ -162,13 +161,9 @@ Don't play on two PCs at the same time; the PC that quits last would win.
 
 ## Check it on your PC
 
-Before the first real sync, run the built-in self-test:
+Before the first real sync, press **Check that SyncForever works on this PC** at the bottom of the window (or run `syncforever-cli selftest`).
 
-```
-SyncForever.bat selftest
-```
-
-It runs about 50 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
+It runs 69 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
 
 ## If the addon shows as out of date
 
@@ -178,21 +173,26 @@ The addon's `.toc` file declares interface version `16001`. If the game lists it
 /dump (select(4, GetBuildInfo()))
 ```
 
-Then put that number on the first line of `Interface\AddOns\SyncForever\SyncForever.toc`. Syncing works either way; the addon only shows status.
+Then put that number on the first line of `Interface\AddOns\SyncForever\SyncForever.toc`, and please report it on GitHub so it can be fixed for everyone. Syncing works either way; the addon only shows status.
 
 ## For developers
 
-The app is plain Python with no dependencies outside the standard library.
+The app is written in Go with no dependencies outside the standard library, and builds into a single program for Windows, macOS and Linux.
 
 ```
-python tests/test_syncforever.py
+go test ./...
+go build .
 ```
 
-runs the test suite; it works in a temporary folder and needs no game install. The same tests run on Windows, macOS and Linux for every change (see the badge at the top).
+The tests work in a temporary folder and need no game install. The same tests run on Windows, macOS and Linux for every change (see the badge at the top), and are built into the program as its self-test.
 
-- `syncforever.py` holds all the sync logic and the command line.
-- `syncforever_gui.py` is the window.
+- `internal/core` holds all the sync logic.
+- `internal/checks` is the test suite.
+- `internal/ui` is the window: a page served only to this PC.
+- `main.go` is the command line.
 - `addon/SyncForever` is the in-game addon. It is the only part that can be listed on addon sites.
+
+For the Windows program without a console window, build with `go build -ldflags "-H windowsgui" -o SyncForever.exe .`
 
 Bug reports and pull requests are welcome on [GitHub](https://github.com/hisXLNC/SyncForever/issues).
 
