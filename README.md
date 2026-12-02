@@ -1,0 +1,183 @@
+# SyncForever
+
+[![Tests](https://github.com/hisXLNC/SyncForever/actions/workflows/tests.yml/badge.svg)](https://github.com/hisXLNC/SyncForever/actions/workflows/tests.yml)
+
+Back up your World of Warcraft: Forever settings and addon settings, keep them in sync between PCs, and restore them on a new one. Your backups stay in your own cloud drive or on your own NAS.
+
+![The SyncForever window](docs/window.png)
+
+It has two parts:
+
+- **The SyncForever app** (started with `SyncForever.bat`) does the syncing. It runs outside the game because addons can't touch the internet or your disk.
+- **The in-game addon** (`SyncForever`) tells you at login when your settings were last backed up. Type `/syncforever` for details.
+
+> **Status: beta.** The sync logic is covered by automated tests on Windows, macOS and Linux, but it is new and has had little use against the real game. Run the [self-test](#check-it-on-your-pc) first, and keep your own copy of your `WTF` folder until you trust it.
+
+SyncForever is a fan project. It is not affiliated with or endorsed by Blizzard Entertainment. World of Warcraft is a trademark of Blizzard Entertainment, Inc.
+
+## Download
+
+1. Press the green **Code** button on [the project page](https://github.com/hisXLNC/SyncForever) and choose **Download ZIP**, or take the zip from [Releases](https://github.com/hisXLNC/SyncForever/releases) when there is one.
+2. Unzip it anywhere, for example into your Documents folder.
+
+## What you need
+
+- Somewhere to keep the backups: a cloud drive app (OneDrive, Google Drive, Dropbox, iCloud Drive) or your own NAS such as a Synology.
+- Python 3.10 or newer on each PC, from <https://www.python.org/downloads/>. On Windows, tick "Add python.exe to PATH" in the installer.
+
+## Set up (do this once on each PC)
+
+1. Copy this whole folder to the PC.
+2. Double-click `SyncForever.bat`. The SyncForever window opens with its Settings page.
+3. Choose the game folder, a name for the PC, and where backups are stored. It suggests the folders it finds.
+4. Press **Save**, then **Sync now**.
+
+The game folder is the one that contains `WTF` and `Interface`, for example `C:\Program Files (x86)\World of Warcraft\_forever_`.
+
+Saving also copies the in-game addon into `Interface\AddOns`.
+
+On Mac or Linux, open the window with `python3 syncforever.py gui`.
+
+## Daily use
+
+Open SyncForever and press **Sync & Play** instead of using your usual game shortcut. It will:
+
+1. Pull down newer settings if another PC uploaded some.
+2. Start the game, or wait for you to start it from Battle.net.
+3. Back up your settings when you quit.
+
+Leave the window open while you play.
+
+The window also shows whether anything is waiting to sync, lets you restore an older backup, and has the options for what to sync.
+
+![Choosing a backup to restore](docs/restore.png)
+
+On a new PC, do the setup, then press **Sync now**. If the PC already has settings of its own, you're asked which side to keep.
+
+## Using your own NAS or private cloud
+
+There are three ways to keep backups on a Synology or similar, all chosen in Settings:
+
+| Way | Pick in Settings | Works away from home? |
+|---|---|---|
+| Synology Drive Client (or Nextcloud's desktop app) syncing a folder | "A folder", and choose the synced folder | Yes, the app syncs when it can reach the NAS |
+| A shared folder on the NAS, such as `\\MyNAS\home\WoW` | "A folder", and choose the share | Only on your home network or VPN |
+| WebDAV, with nothing else installed on the PC | "My own NAS or private cloud over WebDAV" | Yes, if the NAS is reachable from outside (your own domain, DDNS or a VPN) |
+
+For WebDAV on a Synology:
+
+1. Install the **WebDAV Server** package on the NAS and enable HTTPS in it.
+2. Create a folder for the backups, for example `WoW` in your home folder.
+3. In SyncForever's Settings, enter the address including that folder, such as `https://mynas.example.com:5006/home/WoW`, and your NAS user name and password.
+4. If the NAS uses a self-signed certificate, press **Trust this NAS's certificate** and confirm the fingerprint. SyncForever then accepts only that exact certificate.
+
+Things to know:
+
+- The NAS password is stored on this PC in `config.json` in the `.syncforever` folder in your user folder, readable by your user account. Consider a separate NAS user that can only reach the backup folder.
+- An `http://` address sends the password unencrypted. Only use one inside your home network.
+- If the NAS can't be reached, syncing stops with a message and nothing is changed. You can still play; sync when you're back in reach.
+- Port 5006 is Synology's usual WebDAV HTTPS port. Check yours in the WebDAV Server package if it doesn't connect.
+
+## Commands
+
+Everything in the window is also available from a terminal in this folder (on Windows, `SyncForever.bat` followed by the command; elsewhere `python3 syncforever.py`):
+
+| Command | What it does |
+|---|---|
+| `gui` | Open the window. This is what a double-click does. |
+| `play` | Sync, start the game, back up when you quit. |
+| `sync` | Back up or restore, whichever is needed. |
+| `backup` | Upload this PC's settings as a new backup. |
+| `restore` | Replace this PC's settings with the newest backup. Add `--pick` to choose an older one. |
+| `list` | Show the backups and how much space they use. |
+| `status` | Show whether anything is waiting to be synced. |
+| `options` | Show the sync options. |
+| `set graphics on` | Change an option (see below). |
+| `undo` | Put back this PC's settings from before the last restore. |
+| `watch` | The game is already running: back up when it closes. |
+| `selftest` | Check that SyncForever works on this PC, without touching the game. |
+| `setup` | Set up from the terminal. `setup --help` lists the NAS flags. |
+
+## Where backups go
+
+Backups are zip files in a folder called `SyncForever\snapshots` inside the place you chose in Settings: a cloud drive folder such as `C:\Users\You\OneDrive`, a network share, or a folder on your NAS. Nothing is sent anywhere else.
+
+The window shows the exact location under its title.
+
+## What is synced
+
+Always: everything in the `WTF` folder except graphics settings. That covers keybinds, macros, interface options and every addon's saved settings, for all accounts and characters.
+
+Options, all off by default except `keep`. They are in the window under "What to sync":
+
+| Option | Command | What it adds |
+|---|---|---|
+| Graphics | `set graphics on` | `WTF\Config.wtf`: resolution, quality, sound and display settings. All PCs then share one set, so leave it off if their monitors or hardware differ. |
+| Addons | `set addons on` | The addons themselves (`Interface\AddOns`), so a new PC needs no addon installs. Backups get much larger. |
+| Keep | `set keep 14` | How many backups to keep. The default is 7. |
+
+Options are stored in the cloud folder, so setting one on any PC applies to all of them from their next sync.
+
+The `.bak` copies the game keeps of every settings file are never synced.
+
+## Safety
+
+SyncForever only ever writes inside the game's `WTF` settings folder, plus `Interface\AddOns` if you turn the addons option on. It never touches the game program, its data files, or anything else.
+
+**While the game is running, nothing syncs.**
+
+- Sync, backup, restore and undo all refuse to start while WoW is running, and there is no way to override that.
+- In the window, **Sync now** and **Restore a backup...** are switched off while the game runs. The main button becomes **Back up when I quit**, which waits for the game to close.
+- If SyncForever can't tell whether the game is running, it treats that as running and does nothing.
+- It checks again right before it changes any file, and after making a backup. A backup made while the game started up is thrown away.
+- After the game closes, it waits a few seconds for the game to finish saving before it reads anything.
+
+**Restores can be undone.**
+
+- Before a restore replaces anything, this PC's current settings are saved to `.syncforever\local-backups` in your user folder (newest 5 kept).
+- **Restore a backup...** lists those under "Undo", or run `undo`.
+- A backup is checked before use. A damaged, half-downloaded or tampered file is refused and nothing is changed.
+- Files you have marked read-only are left alone.
+- If both this PC and your backups changed since the last sync, it asks which to keep. It never overwrites unsynced changes without asking.
+
+Don't play on two PCs at the same time; the PC that quits last would win.
+
+## Check it on your PC
+
+Before the first real sync, run the built-in self-test:
+
+```
+SyncForever.bat selftest
+```
+
+It runs about 50 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
+
+## If the addon shows as out of date
+
+The addon's `.toc` file declares interface version `16001`. If the game lists it as out of date, type this in game chat to see the right number:
+
+```
+/dump (select(4, GetBuildInfo()))
+```
+
+Then put that number on the first line of `Interface\AddOns\SyncForever\SyncForever.toc`. Syncing works either way; the addon only shows status.
+
+## For developers
+
+The app is plain Python with no dependencies outside the standard library.
+
+```
+python tests/test_syncforever.py
+```
+
+runs the test suite; it works in a temporary folder and needs no game install. The same tests run on Windows, macOS and Linux for every change (see the badge at the top).
+
+- `syncforever.py` holds all the sync logic and the command line.
+- `syncforever_gui.py` is the window.
+- `addon/SyncForever` is the in-game addon. It is the only part that can be listed on addon sites.
+
+Bug reports and pull requests are welcome on [GitHub](https://github.com/hisXLNC/SyncForever/issues).
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).

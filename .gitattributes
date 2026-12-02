@@ -1,0 +1,4 @@
+* text=auto
+*.bat text eol=crlf
+*.pyw text eol=crlf
+*.png binary

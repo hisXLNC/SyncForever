@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: SyncForever
+## Notes: Shows when your settings were last backed up by the SyncForever companion app.
+## Version: 1.0.0
+## Author: hisXLNC
+## X-Website: https://github.com/hisXLNC/SyncForever
+## SavedVariables: SyncForeverDB
+
+SyncForever.lua
