@@ -25,6 +25,18 @@ func launch(name string, args ...string) bool {
 	return true
 }
 
+// OpenFolder shows a folder in the system's file manager.
+func OpenFolder(folder string) {
+	switch runtime.GOOS {
+	case "windows":
+		launch("explorer", folder)
+	case "darwin":
+		launch("open", folder)
+	default:
+		launch("xdg-open", folder)
+	}
+}
+
 // OpenWindow shows the page in a window of its own where a suitable browser is installed
 // (Edge is part of Windows), and otherwise in the default browser.
 func OpenWindow(address string) {

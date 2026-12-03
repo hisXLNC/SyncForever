@@ -50,6 +50,7 @@ type statusJSON struct {
 	WtfDir       string          `json:"wtf_dir"`
 	AddonsDir    string          `json:"addons_dir"`
 	Keep         int             `json:"keep"`
+	StorageIsDir bool            `json:"storage_is_folder"`
 	Switches     map[string]bool `json:"switches"`
 }
 
@@ -158,7 +159,8 @@ func (s *Server) refreshStatus() {
 				out = &statusJSON{Files: st.Files, Size: core.HumanSize(st.Bytes), Backups: st.Backups,
 					LatestPC: st.LatestPC, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
 					Storage: session.StorageLabel(), PCName: session.Cfg.PCName, WtfDir: session.WtfDir(),
-					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Switches: map[string]bool{}}
+					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Switches: map[string]bool{},
+					StorageIsDir: session.Cfg.Storage != "webdav"}
 				for _, name := range core.OptionNames {
 					out.Switches[name] = session.Opt.Get(name)
 				}
@@ -261,6 +263,26 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		})
 	case "stop":
 		s.App.CancelWait()
+	case "open":
+		// Only ever this PC's own game folder or backups folder, never a path from the page.
+		cfg := s.App.LoadConfig()
+		if cfg == nil {
+			s.fail(w, 400, "Set up this PC first.")
+			return
+		}
+		folder := cfg.WowDir
+		if in.Option == "backups" {
+			if cfg.Storage == "webdav" {
+				s.fail(w, 400, "Your backups are on your NAS; open them there.")
+				return
+			}
+			folder = filepath.Join(cfg.CloudDir, core.CloudSubdir)
+		}
+		if info, err := os.Stat(folder); err != nil || !info.IsDir() {
+			s.fail(w, 400, "That folder isn't there: "+folder)
+			return
+		}
+		OpenFolder(folder)
 	case "refresh":
 		started = s.start("Checking...", true, nil)
 	case "set":

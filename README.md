@@ -50,7 +50,7 @@ Open SyncForever and press **Sync & Play** instead of using your usual game shor
 
 You can leave the window open or close it while you play. If you close it, SyncForever keeps running quietly until the game closes and the backup is made.
 
-The window also shows whether anything is waiting to sync, lets you restore an older backup, and has the options for what to sync.
+The window also shows whether anything is waiting to sync, lets you restore an older backup, has the switches for what to sync, and can open your backups folder or game folder.
 
 ![Choosing a backup to restore](docs/restore.png)
 

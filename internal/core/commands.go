@@ -548,7 +548,7 @@ func (s *Session) Play(prefer string, waitOnly, noLaunch bool) error {
 		if err := s.Close(); err != nil {
 			return err
 		}
-		s.say("WoW is running. Your settings will be backed up when you quit. Leave this open.")
+		s.say("WoW is running. Your settings will be backed up when you quit.")
 	} else {
 		if err := s.Sync(prefer); err != nil {
 			return err
@@ -568,7 +568,7 @@ func (s *Session) Play(prefer string, waitOnly, noLaunch bool) error {
 		if !launched {
 			s.say("Start WoW Forever now (from Battle.net as usual).")
 		}
-		s.say("Waiting for the game to start. Leave this open; your settings are backed up when you quit.")
+		s.say("Waiting for the game to start. Your settings are backed up when you quit.")
 		deadline := time.Now().Add(15 * time.Minute)
 		for {
 			if name, err := s.FindGameProcess(wow); err == nil && name != "" {
