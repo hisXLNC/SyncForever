@@ -33,7 +33,7 @@ Start it without a command to open the window. Commands:
   list       show the backups
   status     show whether anything is waiting to be synced
   options    show what is synced
-  set        choose what to sync:  set addon-settings|game-settings|graphics|addon-files on|off
+  set        choose what to sync:  set addon-settings|game-settings|graphics|sound|addon-files on|off
   keep       how many backups to keep:  keep 14
   setup      set up this PC from the terminal (setup --help lists the choices)
   selftest   check that SyncForever works on this PC, without touching the game
@@ -112,7 +112,8 @@ func setup(app *core.App, args []string) error {
 	auto := fs.Bool("auto", false, "find the game folder and a cloud drive folder automatically instead of asking")
 	noAddon := fs.Bool("no-addon", false, "don't install the in-game addon")
 	keep := fs.Int("keep", 0, "how many backups to keep (default 7)")
-	graphics := fs.String("graphics", "", "on|off: also sync graphics and sound settings")
+	graphics := fs.String("graphics", "", "on|off: also sync graphics settings (resolution, quality, display)")
+	sound := fs.String("sound", "", "on|off: also sync sound settings (volume levels, sound options)")
 	addons := fs.String("addons", "", "on|off: also sync the addons themselves")
 	addonSettings := fs.String("addon-settings", "", "on|off: sync addon settings (on by default)")
 	gameSettings := fs.String("game-settings", "", "on|off: sync keybinds, macros and interface options (on by default)")
@@ -130,7 +131,7 @@ func setup(app *core.App, args []string) error {
 	old := app.LoadConfig()
 	in := core.Setup{Wow: *wow, Cloud: *cloud, PCName: *name, Storage: "folder", NoAddon: *noAddon, Keep: *keep,
 		WtfDir: *wtfDir, AddonsDir: *addonsDir, Switches: map[string]bool{}}
-	for key, value := range map[string]string{"include_config_wtf": *graphics, "include_addons": *addons,
+	for key, value := range map[string]string{"include_graphics": *graphics, "include_sound": *sound, "include_addons": *addons,
 		"include_addon_settings": *addonSettings, "include_game_settings": *gameSettings} {
 		flagValue, err := onOff(value)
 		if err != nil {

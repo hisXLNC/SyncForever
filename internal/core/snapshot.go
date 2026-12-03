@@ -75,7 +75,7 @@ func Category(arc string) string {
 		return "include_addons"
 	}
 	if lower == "wtf/config.wtf" {
-		return "include_config_wtf" // graphics/display settings are specific to each PC
+		return "include_graphics" // never copied as a file; see config.go
 	}
 	name := lower[strings.LastIndex(lower, "/")+1:]
 	if strings.Contains(lower, "/savedvariables/") && !strings.HasPrefix(name, "blizzard_") {
@@ -94,7 +94,7 @@ func skipped(arc string, opt Options) bool {
 			return true
 		}
 	}
-	if !opt.Map()[Category(arc)] {
+	if lower == "wtf/config.wtf" || !opt.Map()[Category(arc)] {
 		return true
 	}
 	return strings.HasSuffix(lower, "/savedvariables/"+strings.ToLower(AddonName)+".lua") // our own status note
@@ -153,7 +153,7 @@ func fileHash(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func stateHash(files map[string]string) (string, error) {
+func stateHash(files, config map[string]string) (string, error) {
 	h := sha256.New()
 	for _, arc := range sortedKeys(files) {
 		fh, err := fileHash(files[arc])
@@ -162,7 +162,42 @@ func stateHash(files map[string]string) (string, error) {
 		}
 		fmt.Fprintf(h, "%s\x00%s\n", arc, fh)
 	}
+	// Only present when graphics or sound is on, so other backups keep the same fingerprint.
+	lowered := map[string]string{}
+	for name, value := range config {
+		lowered[strings.ToLower(name)] = value
+	}
+	for _, name := range sortedKeys(lowered) {
+		fmt.Fprintf(h, "%s\x00%s=%s\n", ConfigArc, name, lowered[name])
+	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// picture is what takes part in the sync on this PC right now.
+type picture struct {
+	files  map[string]string // archive name -> local path
+	config map[string]string // Config.wtf settings of the kinds switched on
+	digest string            // fingerprint of both; empty when there is nothing
+}
+
+func (p *picture) empty() bool { return len(p.files) == 0 && len(p.config) == 0 }
+
+func (s *Session) look(opt Options) (*picture, error) {
+	files, err := s.collect(opt)
+	if err != nil {
+		return nil, err
+	}
+	config, err := s.configValues(opt)
+	if err != nil {
+		return nil, err
+	}
+	p := &picture{files: files, config: config}
+	if !p.empty() {
+		if p.digest, err = stateHash(files, config); err != nil {
+			return nil, err
+		}
+	}
+	return p, nil
 }
 
 func fileCRC(path string) (uint32, error) {
@@ -197,6 +232,8 @@ type Manifest struct {
 	Bytes     int64           `json:"bytes"`
 	Roots     []string        `json:"roots"`
 	Opts      map[string]bool `json:"opts"`
+	// Graphics and sound settings from Config.wtf (older versions stored the whole file instead).
+	Config map[string]string `json:"config,omitempty"`
 }
 
 func zipsIn(folder string) []string {
@@ -241,7 +278,8 @@ func ReadManifest(path string) (*Manifest, error) {
 	return nil, notYet
 }
 
-func (s *Session) writeSnapshot(files map[string]string, digest string, folder string, opt Options) (string, error) {
+func (s *Session) writeSnapshot(p *picture, folder string, opt Options) (string, error) {
+	files := p.files
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return "", err
 	}
@@ -296,9 +334,10 @@ func (s *Session) writeSnapshot(files map[string]string, digest string, folder s
 	}
 	sort.Strings(rootNames)
 	now := time.Now()
-	manifest, _ := json.Marshal(Manifest{PC: s.Cfg.PCName, Time: now.Unix(), Hash: digest,
+	manifest, _ := json.Marshal(Manifest{PC: s.Cfg.PCName, Time: now.Unix(), Hash: p.digest,
 		MadeUTC: now.UTC().Format("2006-01-02 15:04:05 UTC"), MadeLocal: now.Format("2006-01-02 15:04:05 -0700"),
-		Game: filepath.Base(s.Cfg.WowDir), Files: len(files), Bytes: total, Roots: rootNames, Opts: opt.Map()})
+		Game: filepath.Base(s.Cfg.WowDir), Files: len(files), Bytes: total, Roots: rootNames, Opts: opt.Map(),
+		Config: p.config})
 	w, err := zw.Create(ManifestName)
 	if err != nil {
 		return fail(err)
@@ -371,25 +410,21 @@ func (s *Session) writeStatus(action, sourcePC string) {
 
 // ---------------------------------------------------------------- backup and restore
 
-func (s *Session) doBackup(files map[string]string, digest string) error {
+func (s *Session) doBackup(p *picture) error {
 	if err := s.requireGameClosed(false); err != nil {
 		return err
 	}
 	var err error
-	if files == nil {
-		if files, err = s.collect(s.Opt); err != nil {
+	if p == nil {
+		if p, err = s.look(s.Opt); err != nil {
 			return err
 		}
 	}
-	if len(files) == 0 {
+	if p.empty() {
 		return errf("No settings found in %s. Start the game once on this PC first.", s.WtfDir())
 	}
-	if digest == "" {
-		if digest, err = stateHash(files); err != nil {
-			return err
-		}
-	}
-	target, err := s.writeSnapshot(files, digest, s.SnapshotDir(), s.Opt)
+	files, digest := p.files, p.digest
+	target, err := s.writeSnapshot(p, s.SnapshotDir(), s.Opt)
 	if err != nil {
 		return err
 	}
@@ -402,9 +437,9 @@ func (s *Session) doBackup(files map[string]string, digest string) error {
 		problem = err.Error()
 	} else if name != "" {
 		problem = "WoW started during the backup"
-	} else if again, err := s.collect(s.Opt); err != nil {
+	} else if again, err := s.look(s.Opt); err != nil {
 		problem = err.Error()
-	} else if now, err := stateHash(again); err != nil || now != digest {
+	} else if again.digest != digest {
 		problem = "Your settings changed during the backup"
 	}
 	if problem != "" {
@@ -421,7 +456,11 @@ func (s *Session) doBackup(files map[string]string, digest string) error {
 	if !s.usesWebDAV() {
 		where = " -> " + target
 	}
-	s.say("Backed up %d files (%s) at %s%s", len(files), HumanSize(info.Size()), WhenText(time.Now().Unix()), where)
+	extra := ""
+	if len(p.config) > 0 {
+		extra = fmt.Sprintf(" and %d graphics/sound settings", len(p.config))
+	}
+	s.say("Backed up %d files%s (%s) at %s%s", len(files), extra, HumanSize(info.Size()), WhenText(time.Now().Unix()), where)
 	return nil
 }
 
@@ -504,7 +543,24 @@ func (s *Session) doRestore(snapshot string) error {
 			chosen = append(chosen, f)
 		}
 	}
-	if len(chosen) == 0 {
+	// Graphics and sound settings: only the kinds the backup was made with that are also on here.
+	configValues, configMadeWith, err := backupConfig(manifest, entries)
+	if err != nil {
+		return errf("The backup %s is damaged or still downloading. Try again shortly.", base)
+	}
+	applyKinds := map[string]bool{}
+	for kind, on := range configKinds(s.Opt) {
+		if !on || !configMadeWith[kind] {
+			continue
+		}
+		for name := range configValues {
+			if ConfigKind(name) == kind {
+				applyKinds[kind] = true // never wipe a kind the backup holds nothing of
+				break
+			}
+		}
+	}
+	if len(chosen) == 0 && len(applyKinds) == 0 {
 		return errf("The backup %s has no settings in it; not restoring it.", base)
 	}
 	mine := filepath.Base(s.Cfg.WowDir)
@@ -521,16 +577,13 @@ func (s *Session) doRestore(snapshot string) error {
 		}
 	}
 
-	current, err := s.collect(s.Opt)
+	currentPicture, err := s.look(s.Opt)
 	if err != nil {
 		return err
 	}
-	if len(current) > 0 { // keep a local copy of what is about to be replaced
-		digest, err := stateHash(current)
-		if err != nil {
-			return err
-		}
-		saved, err := s.writeSnapshot(current, digest, s.LocalBackups(), s.Opt)
+	current := currentPicture.files
+	if !currentPicture.empty() { // keep a local copy of what is about to be replaced
+		saved, err := s.writeSnapshot(currentPicture, s.LocalBackups(), s.Opt)
 		if err != nil {
 			return errf("Couldn't save this PC's current settings first (%v), so nothing was restored.", err)
 		}
@@ -582,6 +635,16 @@ func (s *Session) doRestore(snapshot string) error {
 		}
 		os.Chtimes(dest, f.Modified, f.Modified)
 	}
+	configChanged := 0
+	if len(applyKinds) > 0 && len(damaged) == 0 {
+		configChanged, err = s.mergeConfig(configValues, applyKinds)
+		if err != nil {
+			if !isOSError(err) {
+				return err
+			}
+			leftAlone = append(leftAlone, ConfigArc)
+		}
+	}
 	if len(damaged) > 0 {
 		return errf("%d file(s) did not arrive intact in %s (first: %s). Your previous settings were saved before "+
 			"the restore; use Undo in 'Restore a backup...' (or the undo command) to put them back, then check the disk.",
@@ -589,7 +652,7 @@ func (s *Session) doRestore(snapshot string) error {
 	}
 	// Remove what the backup doesn't have only after everything new is safely in place.
 	madeWith := map[string]bool{"include_addon_settings": true, "include_game_settings": true,
-		"include_config_wtf": false, "include_addons": false}
+		"include_addons": false}
 	for _, name := range manifestRoots {
 		if name == "AddOns" {
 			madeWith["include_addons"] = true
@@ -608,15 +671,11 @@ func (s *Session) doRestore(snapshot string) error {
 			}
 		}
 	}
-	after, err := s.collect(s.Opt)
+	after, err := s.look(s.Opt)
 	if err != nil {
 		return err
 	}
-	digest, err := stateHash(after)
-	if err != nil {
-		return err
-	}
-	if err := s.saveState(digest, base); err != nil {
+	if err := s.saveState(after.digest, base); err != nil {
 		return err
 	}
 	s.writeStatus("restore", manifest.PC)
@@ -628,6 +687,20 @@ func (s *Session) doRestore(snapshot string) error {
 	}
 	s.say("Restored %d files from %s's backup of %s (%s), each checked after copying.", len(chosen)-skippedWanted,
 		manifest.PC, WhenText(manifest.Time), HumanAge(manifest.Time))
+	if len(applyKinds) > 0 {
+		var names []string
+		for _, kind := range []string{"graphics", "sound"} {
+			if applyKinds[kind] {
+				names = append(names, kind)
+			}
+		}
+		if configChanged == 0 {
+			s.say("  %s settings: already the same.", capitalize(strings.Join(names, " and ")))
+		} else {
+			s.say("  %s settings: %d changed in Config.wtf (account, realm and hardware choices kept).",
+				capitalize(strings.Join(names, " and ")), configChanged)
+		}
+	}
 	for _, r := range s.roots(s.Opt) {
 		if !snapRoots[r.Name] {
 			continue
@@ -695,4 +768,11 @@ func (s *Session) extract(f *zip.File, dest, tmp string) error {
 		os.Remove(tmp)
 	}
 	return err
+}
+
+func capitalize(text string) string {
+	if text == "" {
+		return text
+	}
+	return strings.ToUpper(text[:1]) + text[1:]
 }

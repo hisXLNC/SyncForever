@@ -73,25 +73,6 @@ func onlyTheNewestBackupsAreKept(t *T) {
 	a.refused("keep", core.Args{Count: 0})
 }
 
-func graphicsOption(t *T) {
-	e := newEnv(t)
-	a, b := e.makePC("A", true, true), e.makePC("B", true, true)
-	a.ok("sync")
-	e.answer = "cloud"
-	b.ok("sync")
-	e.answer = ""
-	check(t, strings.Contains(b.read("WTF/Config.wtf"), `"B"`), "graphics settings travelled with the option off")
-	a.set("graphics", "on")
-	a.ok("sync")
-	b.ok("sync")
-	check(t, strings.Contains(b.read("WTF/Config.wtf"), `"A"`), "graphics settings didn't travel with the option on")
-	b.set("graphics", "off")
-	b.write("WTF/Config.wtf", "only for B\n")
-	b.ok("sync")
-	a.ok("sync")
-	check(t, strings.Contains(a.read("WTF/Config.wtf"), `"A"`), "graphics settings travelled after the option was switched off")
-}
-
 func addonsOption(t *T) {
 	e := newEnv(t)
 	a, b := e.makePC("A", true, true), e.makePC("B", false, true)
@@ -159,7 +140,7 @@ func has(files map[string]string, name string) bool {
 
 func filesAreSortedIntoTheRightChoice(t *T) {
 	for arc, expected := range map[string]string{
-		"WTF/Config.wtf": "include_config_wtf",
+		"WTF/Config.wtf": "include_graphics",
 		"WTF/Account/X/SavedVariables/Details.lua":            "include_addon_settings",
 		"WTF/Account/X/Realm/Char/SavedVariables/Details.lua": "include_addon_settings",
 		"WTF/Account/X/Realm/Char/AddOns.txt":                 "include_addon_settings",
@@ -561,6 +542,13 @@ func All() []Check {
 		{syncing, "backups made in the same second keep their order", backupsInTheSameSecondKeepTheirOrder},
 		{syncing, "only the newest backups are kept", onlyTheNewestBackupsAreKept},
 		{syncing, "the graphics option", graphicsOption},
+		{syncing, "the sound option", soundOption},
+		{syncing, "sound alone can be synced", soundAloneCanBeSynced},
+		{syncing, "graphics settings are merged line by line", graphicsSettingsAreMergedLineByLine},
+		{syncing, "graphics from an older version's backup", graphicsFromAnOlderBackup},
+		{syncing, "an older version's options keep graphics and sound on", olderOptionsKeepGraphicsAndSound},
+		{syncing, "undo brings graphics and sound back", undoBringsGraphicsAndSoundBack},
+		{syncing, "upgrading with graphics on asks nothing extra", upgradingWithGraphicsOnAsksNothing},
 		{syncing, "the addons option", addonsOption},
 		{syncing, "the status note never triggers a sync", theStatusNoteNeverTriggersASync},
 		{syncing, "nothing to sync is reported, not guessed", nothingToSyncIsReported},

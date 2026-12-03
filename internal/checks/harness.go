@@ -303,7 +303,7 @@ func (p *pc) installGame() {
 	p.write("Cache/ADB/enUS/data.bin", "\x00\x01cache")
 	p.write("Screenshots/shot.jpg", "\xff\xd8jpeg")
 	p.write("Logs/Client.log", "log")
-	p.write("WTF/Config.wtf", fmt.Sprintf("SET gxWindowedResolution \"%s\"\n", p.name))
+	p.write("WTF/Config.wtf", configText(p.name))
 	p.write(saved+"/Bartender.lua", fmt.Sprintf("BartenderDB = { pc = \"%s\" }\n", p.name))
 	p.write(saved+"/Bartender.lua.bak", "old copy")
 	p.write(account+"/bindings-cache.wtf", "bind W MOVEFORWARD\n")
@@ -521,4 +521,22 @@ func moveDir(t *T, from, to string) {
 func isSyncError(err error) bool {
 	_, ok := err.(*core.SyncError)
 	return ok
+}
+
+// configText is a Config.wtf with graphics, sound and per-PC lines all marked with the PC's name.
+func configText(name string) string {
+	return fmt.Sprintf("SET gxWindowedResolution \"%[1]s\"\nSET accountName \"ACC-%[1]s\"\n"+
+		"SET Sound_MasterVolume \"%[1]s\"\nSET Sound_OutputDriverName \"Speakers %[1]s\"\n", name)
+}
+
+// cvar returns the value of one setting in a PC's Config.wtf, or "" if it isn't there.
+func (p *pc) cvar(name string) string {
+	for _, line := range strings.Split(p.read("WTF/Config.wtf"), "\n") {
+		line = strings.TrimRight(line, "\r")
+		prefix := "SET " + name + " \""
+		if strings.HasPrefix(line, prefix) && strings.HasSuffix(line, "\"") {
+			return line[len(prefix) : len(line)-1]
+		}
+	}
+	return ""
 }

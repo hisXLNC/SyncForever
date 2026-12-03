@@ -113,7 +113,8 @@ You choose what follows you from PC to PC. In the window the choices are under "
 |---|---|---|---|
 | Addon settings | Yes | `set addon-settings on` | Every addon's saved settings and profiles (the `SavedVariables` files), and which addons are enabled per character. |
 | Game settings | Yes | `set game-settings on` | The game's own settings: keybinds, macros, interface options, chat and layout. |
-| Graphics, sound and display | No | `set graphics on` | `Config.wtf`: resolution, quality, sound and display settings. All PCs then share one set, so leave it off if their monitors or hardware differ. |
+| Graphics | No | `set graphics on` | Resolution, quality and display settings from `Config.wtf`. All PCs then share one set, so leave it off if their monitors differ. |
+| Sound | No | `set sound on` | Volume levels and sound options from `Config.wtf`. |
 | Addon installs | No | `set addon-files on` | The addons themselves (`Interface\AddOns`), so a new PC needs no addon installs. Backups get much larger. |
 
 `set keep 14` changes how many backups are kept. The default is 7.
@@ -122,6 +123,7 @@ You choose what follows you from PC to PC. In the window the choices are under "
 - Choices are stored with the backups, so changing one on any PC applies to all of them from their next sync.
 - Switching a choice off deletes nothing. Files of that kind stay as they are on each PC and are no longer synced.
 - The `.bak` copies the game keeps of every settings file are never synced.
+- Graphics and sound share one file, `Config.wtf`, so SyncForever copies its lines one by one rather than the whole file. Your account name, realm list and hardware choices (which monitor, graphics card and speakers to use) always stay as each PC has them.
 
 ## Non-standard folders
 
@@ -165,7 +167,7 @@ Don't play on two PCs at the same time; the PC that quits last would win.
 
 Before the first real sync, press **Check that SyncForever works on this PC** at the bottom of the window (or run `syncforever-cli selftest`).
 
-It runs 70 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
+It runs 77 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
 
 ## If the addon shows as out of date
 

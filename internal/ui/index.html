@@ -70,6 +70,7 @@ button.link svg{width:15px;height:15px}
 
 /* what to sync */
 .opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.opt.wide{grid-column:1/-1}
 .opt{display:flex;gap:12px;align-items:center;cursor:pointer;padding:12px 14px;border-radius:12px;background:var(--field);border:1px solid var(--line);transition:border-color .15s,background .15s}
 .opt:hover{border-color:var(--line2)}
 .opt:has(input:checked){border-color:rgba(242,183,5,.45);background:linear-gradient(180deg,rgba(242,183,5,.07),rgba(242,183,5,.02))}
@@ -182,6 +183,7 @@ summary:hover{color:var(--text)}
   <symbol id="i-keys" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01"/><path d="M10 10h.01"/><path d="M14 10h.01"/><path d="M18 10h.01"/><path d="M7 14h10"/></symbol>
   <symbol id="i-box" viewBox="0 0 24 24"><path d="M21 8 12 3 3 8v8l9 5 9-5z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></symbol>
   <symbol id="i-monitor" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="13" rx="2"/><path d="M8 21h8"/><path d="M12 16v5"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
   <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
@@ -225,8 +227,9 @@ summary:hover{color:var(--text)}
     <div class="opts">
       <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-puzzle"/></svg></span><span class="txt"><b>Addon settings</b><small>Every addon's saved settings and profiles</small></span><input type="checkbox" class="switch" data-opt="addon-settings"></label>
       <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-keys"/></svg></span><span class="txt"><b>WoW settings</b><small>Keybinds, macros, interface, chat and layout</small></span><input type="checkbox" class="switch" data-opt="game-settings"></label>
-      <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg></span><span class="txt"><b>Installed addons</b><small>The addons themselves. Backups get much larger</small></span><input type="checkbox" class="switch" data-opt="addon-files"></label>
-      <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg></span><span class="txt"><b>Graphics and sound</b><small>Leave off if your PCs have different screens</small></span><input type="checkbox" class="switch" data-opt="graphics"></label>
+      <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg></span><span class="txt"><b>Graphics</b><small>Resolution and quality. Leave off if your PCs have different screens</small></span><input type="checkbox" class="switch" data-opt="graphics"></label>
+      <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg></span><span class="txt"><b>Sound</b><small>Volume levels and sound options. Your speakers stay as each PC has them</small></span><input type="checkbox" class="switch" data-opt="sound"></label>
+      <label class="opt wide"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg></span><span class="txt"><b>Installed addons</b><small>The addons themselves. Backups get much larger</small></span><input type="checkbox" class="switch" data-opt="addon-files"></label>
     </div>
     <div class="keep">
       <label for="keep">Backups to keep</label>

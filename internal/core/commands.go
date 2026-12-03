@@ -108,13 +108,47 @@ func (s *Session) requireGameClosed(settle bool) error {
 	return nil
 }
 
-func sameFlags(a, b map[string]bool) bool {
-	for _, key := range optionKeys {
-		if a[key] != b[key] {
-			return false
+// changedSince judges whether this PC's settings were really edited since the last sync when
+// the fingerprint can't simply be compared: an option was switched since, or the last sync was
+// made by an older version that kept Config.wtf as a whole file. known is false when it can't tell.
+func (s *Session) changedSince(st state) (changed, known bool, err error) {
+	old := optionsFromMap(st.Opts, s.Opt)
+	_, legacy := st.Opts[legacyConfigKey]
+	_, current := st.Opts["include_graphics"]
+	legacy = legacy && !current
+	if sameSwitches(old, s.Opt) && !(legacy && old.Graphics) {
+		return false, false, nil
+	}
+	p, err := s.look(old)
+	if err != nil {
+		return false, false, err
+	}
+	digest := p.digest
+	if legacy {
+		files := p.files
+		if old.Graphics {
+			files = map[string]string{}
+			for arc, path := range p.files {
+				files[arc] = path
+			}
+			if isFile(s.configFile()) {
+				files[ConfigArc] = s.configFile()
+			}
+		}
+		digest = ""
+		if len(files) > 0 {
+			if digest, err = stateHash(files, nil); err != nil {
+				return false, false, err
+			}
 		}
 	}
-	return true
+	return digest != "" && digest != st.LastHash, true, nil
+}
+
+// sameSwitches reports whether two sets of options sync the same kinds of files.
+func sameSwitches(a, b Options) bool {
+	a.Keep, b.Keep = 0, 0
+	return a == b
 }
 
 // Sync backs up or restores, whichever is needed. prefer ("cloud" or "local") answers the
@@ -124,16 +158,11 @@ func (s *Session) Sync(prefer string) error {
 		return err
 	}
 	st := s.loadState()
-	files, err := s.collect(s.Opt)
+	now, err := s.look(s.Opt)
 	if err != nil {
 		return err
 	}
-	digest := ""
-	if len(files) > 0 {
-		if digest, err = stateHash(files); err != nil {
-			return err
-		}
-	}
+	digest := now.digest
 	snaps := s.ListSnapshots()
 	latest := ""
 	if len(snaps) > 0 {
@@ -142,19 +171,11 @@ func (s *Session) Sync(prefer string) error {
 
 	needsBackup := digest != "" && digest != st.LastHash
 	localChanged := needsBackup
-	if needsBackup && st.Opts != nil && !sameFlags(st.Opts, s.Opt.Map()) {
-		// An option was switched; only count real edits, judged by the old file set.
-		oldFiles, err := s.collect(optionsFromMap(st.Opts, s.Opt))
-		if err != nil {
+	if needsBackup && st.Opts != nil {
+		if changed, known, err := s.changedSince(st); err != nil {
 			return err
-		}
-		localChanged = false
-		if len(oldFiles) > 0 {
-			oldDigest, err := stateHash(oldFiles)
-			if err != nil {
-				return err
-			}
-			localChanged = oldDigest != st.LastHash
+		} else if known {
+			localChanged = changed
 		}
 	}
 	cloudChanged := latest != "" && filepath.Base(latest) != st.LastSnapshot
@@ -190,11 +211,11 @@ func (s *Session) Sync(prefer string) error {
 		case "cloud":
 			return s.doRestore(latest)
 		case "local":
-			return s.doBackup(files, digest)
+			return s.doBackup(now)
 		}
 		s.say("Nothing changed.")
 	case needsBackup:
-		return s.doBackup(files, digest)
+		return s.doBackup(now)
 	case digest == "" && latest == "":
 		return errf("Nothing to sync yet: no settings on this PC and no backups in the cloud folder. " +
 			"Start the game once, close it, then run sync again.")
@@ -209,7 +230,7 @@ func (s *Session) Backup() error {
 	if err := s.requireGameClosed(true); err != nil {
 		return err
 	}
-	return s.doBackup(nil, "")
+	return s.doBackup(nil)
 }
 
 // BackupInfo describes one backup that can be restored.
@@ -264,7 +285,7 @@ func (s *Session) restoreAndShare(chosen, latest string) error {
 	if chosen != latest {
 		// These settings are now the ones wanted everywhere, so make them the newest backup.
 		s.say("Saving these settings as the newest backup so your other PCs get them too.")
-		return s.doBackup(nil, "")
+		return s.doBackup(nil)
 	}
 	return nil
 }
@@ -373,22 +394,27 @@ type Status struct {
 
 func (s *Session) Status() (Status, error) {
 	st := s.loadState()
-	files, err := s.collect(s.Opt)
+	now, err := s.look(s.Opt)
 	if err != nil {
 		return Status{}, err
 	}
+	files := now.files
 	out := Status{Files: len(files), Backups: s.snapshotCount(), GameRunning: s.GameRunning(s.Cfg.WowDir)}
 	for _, path := range files {
 		if info, err := os.Stat(path); err == nil {
 			out.Bytes += info.Size()
 		}
 	}
-	digest := ""
-	if len(files) > 0 {
-		if digest, err = stateHash(files); err != nil {
-			return Status{}, err
-		}
+	digest := now.digest
+	if digest != "" {
 		out.LocalChanged = digest != st.LastHash
+		if out.LocalChanged && st.Opts != nil {
+			if changed, known, err := s.changedSince(st); err != nil {
+				return Status{}, err
+			} else if known {
+				out.LocalChanged = changed
+			}
+		}
 	}
 	if latest := s.latestSnapshot(); latest != "" {
 		m, err := ReadManifest(latest)
@@ -457,7 +483,7 @@ func (s *Session) PrintOptions() error {
 		s.say("  %-15s %s", name, OptionHelp[name])
 	}
 	s.say("  %-15s how many backups to keep", "keep")
-	s.say("Change with:  set addon-settings off   |   set graphics on   |   set keep 14")
+	s.say("Change with:  set addon-settings off   |   set sound on   |   set keep 14")
 	s.say("These apply to every PC (stored with the backups in %s).", s.StorageLabel())
 	return nil
 }
@@ -481,11 +507,7 @@ func (s *Session) Set(name, value string) error {
 	}
 	flags := s.Opt.Map()
 	flags[key] = value == "on"
-	anyOn := false
-	for _, on := range flags {
-		anyOn = anyOn || on
-	}
-	if !anyOn {
+	if !optionsFromMap(flags, s.Opt).anyOn() {
 		return errf("That is the only thing still switched on. Leave at least one kind of file to sync.")
 	}
 	s.Opt = optionsFromMap(flags, s.Opt)
@@ -496,6 +518,9 @@ func (s *Session) Set(name, value string) error {
 	s.say("This applies to every PC from its next sync.")
 	if name == "graphics" && value == "on" {
 		s.say("Note: all PCs will now share one set of graphics settings, including resolution.")
+	}
+	if (name == "graphics" || name == "sound") && value == "on" {
+		s.say("Account names, realm lists and hardware choices (monitor, graphics card, speakers) stay as each PC has them.")
 	}
 	if name == "addon-files" && value == "on" {
 		s.say("Note: backups get much larger (often hundreds of MB each).")
@@ -730,7 +755,7 @@ func (a *App) SaveSetup(in Setup) (*Session, bool, error) {
 		opt.Keep = in.Keep
 	}
 	opt = optionsFromMap(in.Switches, opt)
-	if !opt.AddonSettings && !opt.GameSettings && !opt.Graphics && !opt.AddonFiles {
+	if !opt.anyOn() {
 		return nil, false, errf("Leave at least one kind of file to sync switched on.")
 	}
 	s.Opt = opt

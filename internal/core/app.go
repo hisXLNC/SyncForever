@@ -142,26 +142,28 @@ type Options struct {
 	AddonSettings bool
 	GameSettings  bool
 	Graphics      bool
+	Sound         bool
 	AddonFiles    bool
 }
 
 // The switches, by the name used with the 'set' command, in display order.
-var OptionNames = []string{"addon-settings", "game-settings", "graphics", "addon-files"}
+var OptionNames = []string{"addon-settings", "game-settings", "graphics", "sound", "addon-files"}
 
 var optionKeys = map[string]string{
 	"addon-settings": "include_addon_settings", "game-settings": "include_game_settings",
-	"graphics": "include_config_wtf", "addon-files": "include_addons",
+	"graphics": "include_graphics", "sound": "include_sound", "addon-files": "include_addons",
 }
 
 var optionAliases = map[string]string{
 	"addons": "addon-files", "addonsettings": "addon-settings", "gamesettings": "game-settings",
-	"wow-settings": "game-settings", "addon-install": "addon-files",
+	"wow-settings": "game-settings", "addon-install": "addon-files", "audio": "sound",
 }
 
 var OptionHelp = map[string]string{
 	"addon-settings": "every addon's saved settings (the SavedVariables files)",
 	"game-settings":  "the game's own settings: keybinds, macros, interface options, chat and layout",
-	"graphics":       "Config.wtf: resolution, quality, sound and display settings",
+	"graphics":       "resolution, quality and display settings (from Config.wtf)",
+	"sound":          "volume levels and sound options (from Config.wtf)",
 	"addon-files":    "the addons themselves, so a new PC needs no addon installs (much larger backups)",
 }
 
@@ -172,7 +174,7 @@ func defaultOptions() Options {
 // Map gives the switches under the names they are stored by.
 func (o Options) Map() map[string]bool {
 	return map[string]bool{"include_addon_settings": o.AddonSettings, "include_game_settings": o.GameSettings,
-		"include_config_wtf": o.Graphics, "include_addons": o.AddonFiles}
+		"include_graphics": o.Graphics, "include_sound": o.Sound, "include_addons": o.AddonFiles}
 }
 
 func optionsFromMap(m map[string]bool, base Options) Options {
@@ -183,9 +185,25 @@ func optionsFromMap(m map[string]bool, base Options) Options {
 	}
 	set("include_addon_settings", &base.AddonSettings)
 	set("include_game_settings", &base.GameSettings)
-	set("include_config_wtf", &base.Graphics)
+	// Older versions had one switch for the whole Config.wtf file, graphics and sound together.
+	_, hasGraphics := m["include_graphics"]
+	_, hasSound := m["include_sound"]
+	if !hasGraphics && !hasSound {
+		set(legacyConfigKey, &base.Graphics)
+		set(legacyConfigKey, &base.Sound)
+	}
+	set("include_graphics", &base.Graphics)
+	set("include_sound", &base.Sound)
 	set("include_addons", &base.AddonFiles)
 	return base
+}
+
+// legacyConfigKey is how older versions stored the single graphics-and-sound switch.
+const legacyConfigKey = "include_config_wtf"
+
+// anyOn reports whether at least one kind of file is switched on.
+func (o Options) anyOn() bool {
+	return o.AddonSettings || o.GameSettings || o.Graphics || o.Sound || o.AddonFiles
 }
 
 // Get reports whether the switch with the given 'set' name is on.
