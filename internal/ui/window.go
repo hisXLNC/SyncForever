@@ -41,7 +41,7 @@ func OpenFolder(folder string) {
 // OpenWindow shows the page in a window of its own where a suitable browser is installed
 // (Edge is part of Windows), and otherwise in the default browser.
 func OpenWindow(address string) {
-	height := 880
+	height := 760
 	if screen := screenHeight(); screen > 0 && screen-16 < height {
 		height = max(screen-16, 520) // never taller than the screen
 	}
