@@ -25,5 +25,7 @@ jobs:
         run: go vet ./...
       - name: Run the tests
         run: go test ./...
+      - name: Show the window, icon and updater tests one by one
+        run: go test -count=1 -v ./internal/ui ./internal/update
       - name: Run the self-test from the built program
         run: go run . selftest
