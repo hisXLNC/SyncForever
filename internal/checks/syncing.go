@@ -520,6 +520,7 @@ func All() []Check {
 		{restore, "a new PC with its own settings is asked first", newPCWithItsOwnSettingsIsAskedFirst},
 		{restore, "unsynced local changes are never overwritten silently", unsyncedLocalChangesAreNeverOverwrittenSilently},
 		{restore, "a lost sync record leads to a question, not an overwrite", lostSyncRecordLeadsToAQuestion},
+		{restore, "comparing shows what a restore would change", comparingShowsWhatARestoreWouldChange},
 		{restore, "only the chosen parts are restored", restoreOnlySomeParts},
 		{restore, "undo after restoring only some parts", undoAfterRestoringSomeParts},
 		{restore, "parts that can't be restored are refused", partsThatCantBeRestoredAreRefused},

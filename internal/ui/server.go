@@ -414,6 +414,34 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	s.reply(w, map[string]any{"backups": list, "into": session.WtfDir(), "storage": session.StorageLabel()})
 }
 
+// handleCompare says what restoring a backup would change on this PC, without changing anything.
+func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	if s.busy {
+		s.mu.Unlock()
+		s.fail(w, 409, "SyncForever is busy. Wait for it to finish.")
+		return
+	}
+	s.busy, s.busyLabel = true, "Comparing..."
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.busy, s.busyLabel = false, ""
+		s.mu.Unlock()
+	}()
+	session, err := s.App.OpenSession(true)
+	if err != nil {
+		s.fail(w, 400, err.Error())
+		return
+	}
+	diff, err := session.CompareWith(r.URL.Query().Get("path"))
+	if err != nil {
+		s.fail(w, 400, err.Error())
+		return
+	}
+	s.reply(w, map[string]any{"parts": diff})
+}
+
 type settingsJSON struct {
 	Wow         string   `json:"wow"`
 	WtfDir      string   `json:"wtf_dir"`
@@ -755,6 +783,7 @@ func (s *Server) Run(port int, show bool) error {
 	mux.HandleFunc("/api/action", s.guard(host, s.handleAction, "POST"))
 	mux.HandleFunc("/api/answer", s.guard(host, s.handleAnswer, "POST"))
 	mux.HandleFunc("/api/backups", s.guard(host, s.handleBackups, "GET"))
+	mux.HandleFunc("/api/compare", s.guard(host, s.handleCompare, "GET"))
 	mux.HandleFunc("/api/settings", s.guard(host, s.handleSettings, "GET", "POST"))
 	mux.HandleFunc("/api/locate", s.guard(host, func(w http.ResponseWriter, r *http.Request) {
 		wow, cloud := s.App.DetectWowDirs(), s.App.DetectCloudDirs()

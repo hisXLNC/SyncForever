@@ -62,7 +62,7 @@ The window also shows whether anything is waiting to sync, lets you restore an o
 
 ![Choosing a backup to restore](docs/restore.png)
 
-After picking a backup, tick the parts to restore under **What to restore**, for example only addon settings. The other parts stay as they are on this PC, and the mix becomes your newest backup. From the command line: `restore --only addon-settings,sound`.
+After picking a backup, SyncForever compares it with this PC and shows what a restore would change, for example which addons' settings differ. Then tick the parts to restore under **What to restore**, for example only addon settings. The other parts stay as they are on this PC, and the mix becomes your newest backup. From the command line: `restore --only addon-settings,sound`.
 
 ### Updates
 
@@ -181,7 +181,7 @@ Don't play on two PCs at the same time; the PC that quits last would win.
 
 Before the first real sync, press **Check that SyncForever works on this PC** at the bottom of the window (or run `syncforever-cli selftest`).
 
-It runs 80 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
+It runs 81 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
 
 ## If the addon shows as out of date
 

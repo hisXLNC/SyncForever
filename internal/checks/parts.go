@@ -68,3 +68,27 @@ func partsThatCantBeRestoredAreRefused(t *T) {
 	}
 	same(t, tree(b.game), before, "a refused restore changed something")
 }
+
+func comparingShowsWhatARestoreWouldChange(t *T) {
+	e := newEnv(t)
+	a, b := pair(e)
+	syncBoth(e, a, b)
+	a.set("sound", "on")
+	a.write(saved+"/Bartender.lua", "BartenderDB = { newer = true }\n")
+	a.write(saved+"/Details.lua", "DetailsDB = { fresh = true }\n")
+	a.write("WTF/Config.wtf", strings.Replace(configText("A"), `Sound_MasterVolume "A"`, `Sound_MasterVolume "A2"`, 1))
+	a.ok("sync")
+	before := tree(b.game)
+	diff, err := b.session().CompareWith(e.snapshots()[len(e.snapshots())-1])
+	check(t, err == nil, "comparing failed: %v", err)
+	if err != nil {
+		return
+	}
+	addons := diff["addon-settings"]
+	check(t, addons != nil && addons.Changed == 2 && strings.Join(addons.Names, ",") == "Bartender,Details",
+		"addon settings: %+v", addons)
+	check(t, diff["game-settings"] != nil && diff["game-settings"].Changed == 0, "WoW settings: %+v", diff["game-settings"])
+	check(t, diff["sound"] != nil && diff["sound"].Changed == 1, "sound: %+v", diff["sound"])
+	check(t, diff["graphics"] == nil, "graphics is off but was compared")
+	same(t, tree(b.game), before, "comparing changed something")
+}

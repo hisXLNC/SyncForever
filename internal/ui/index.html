@@ -13,6 +13,7 @@
   --green:#3ecf8e;--amber:#f5a524;--red:#f25f5c;--blue:#5aa9ff;
   --radius:14px;--shadow:0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px rgba(0,0,0,.25)}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 :root{color-scheme:dark}
 html{background:var(--bg)}
 ::-webkit-scrollbar{width:10px;height:10px}
@@ -34,6 +35,10 @@ h1{font:700 23px/1.15 "Segoe UI Variable Display","Segoe UI",system-ui,sans-seri
 h1 span{color:var(--gold)}
 .sub{color:var(--muted);font-size:13px;margin-top:3px;overflow-wrap:anywhere}
 .grow{flex:1;min-width:0}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;font-size:13px;color:var(--muted);background:var(--field);border:1px solid var(--line2);cursor:pointer}
+.pill:hover:not(:disabled){color:var(--text);background:var(--field)}
+.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--faint)}
+.pill.on::before{background:var(--green);box-shadow:0 0 0 3px rgba(62,207,142,.18)}
 
 /* cards */
 .card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--radius);padding:14px 18px;margin-bottom:12px;box-shadow:var(--shadow)}
@@ -114,9 +119,13 @@ input.switch:disabled{cursor:default}
 /* activity */
 .card.activity{flex:1;display:flex;flex-direction:column;min-height:0}
 #log{background:var(--field);border:1px solid var(--line);border-radius:11px;padding:6px 0;flex:1;min-height:150px;height:150px;overflow:auto;
-  font:12.5px/1.55 "Cascadia Mono",Consolas,"SF Mono",Menlo,monospace;color:#c6ccd8}
-#log .line{display:flex;gap:12px;padding:1px 14px;white-space:pre-wrap;overflow-wrap:anywhere}
-#log .t{color:var(--faint);flex:none}
+  font-size:13px;line-height:1.5;color:#c6ccd8}
+#log .line{display:flex;gap:12px;padding:3px 14px;white-space:pre-wrap;overflow-wrap:anywhere}
+#log .line.sub{padding-top:0}
+#log .line.sub .t{visibility:hidden}
+#log .line:hover{background:#141a26}
+#log .t{color:var(--faint);flex:none;font-variant-numeric:tabular-nums;font-size:12px;padding-top:1px}
+#log .where{display:block;color:var(--faint);font-size:12px}
 #log .ok{color:var(--green)}#log .bad{color:#ff8a87}#log .dim{color:var(--faint)}
 #log .empty{color:var(--faint);padding:4px 14px;font-family:inherit}
 footer{display:flex;gap:18px;color:var(--faint);font-size:12.5px;flex-wrap:wrap;align-items:center;padding:0 4px}
@@ -169,6 +178,9 @@ label.f{display:block;margin:16px 0 6px;font-weight:600;font-size:14px}
 .part:has(input:checked){border-color:rgba(242,183,5,.55);background:var(--goldsoft)}
 .part input{accent-color:var(--gold);margin:0}
 .parts small{display:block;color:var(--muted);margin-top:8px}
+.part em{font-style:normal;font-size:12px;color:var(--faint)}
+.part em.diff{color:var(--gold)}
+#partDiff{color:var(--muted);font-size:13px;margin-top:8px;overflow-wrap:anywhere}
 .group{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:16px 0 7px}
 .choice{display:flex;width:100%;justify-content:flex-start;text-align:left;margin-top:8px;padding:12px 15px}
 .path{font:13px "Cascadia Mono",Consolas,Menlo,monospace;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:9px 12px;overflow-wrap:anywhere}
@@ -218,6 +230,7 @@ summary:hover{color:var(--text)}
       <h1>Sync<span>Forever</span></h1>
       <div class="sub" id="where">Keeps your WoW settings and addons the same on every PC</div>
     </div>
+    <button class="pill" id="bgPill" hidden title="Change this in Settings"></button>
     <button id="openSettings"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg><span>Settings</span></button>
   </header>
 
@@ -326,6 +339,7 @@ summary:hover{color:var(--text)}
   <div class="parts" id="restoreParts" hidden>
     <div class="group">What to restore</div>
     <div class="chips" id="partChips"></div>
+    <div id="partDiff"></div>
     <small id="partNote"></small>
   </div>
   <div class="error" id="restoreError" role="alert"></div>
@@ -397,6 +411,10 @@ function render() {
   }
   $("bgOpt").hidden = !(s.background && s.background.supported);
   if (!$("bgSwitch").matches(":active")) $("bgSwitch").checked = bg;
+  const pill = $("bgPill");
+  pill.hidden = !(s.background && s.background.supported && s.configured);
+  pill.classList.toggle("on", bg);
+  pill.textContent = bg ? "Auto-sync on" : "Auto-sync off";
   let tone = "busy", icon = "busy", head = "Checking...", text = "";
   if (!s.configured) { tone = "info"; icon = "hello"; head = "Welcome! Let's set up this PC"; text = "Open Settings to choose your game folder and where to keep backups."; }
   else if (s.waiting && s.game) { tone = "info"; icon = "game"; head = "Have fun! Your settings are backed up when you quit"; text = "You can close this window; SyncForever keeps going until the backup is made."; }
@@ -489,8 +507,12 @@ function addLog(lines) {
   const groups = [];
   for (const text of lines) {
     if (text === "") continue;
-    const line = el("div", {className: "line"}, el("span", {className: "t", textContent: time}), el("span", {className: lineKind(text), textContent: text}));
-    if (/^\s/.test(text) && groups.length) groups[groups.length - 1].push(line); else groups.push([line]);
+    // A folder or file at the end of a message goes on a quieter line of its own.
+    const sub = /^\s/.test(text) && groups.length, cut = text.search(/( -> |: )(?=([A-Za-z]:\\|\/|\\\\)\S)/);
+    const body = el("span", {className: lineKind(text), textContent: (cut > 0 ? text.slice(0, cut) : text).trim()});
+    if (cut > 0) body.append(el("span", {className: "where", textContent: text.slice(cut).replace(/^( -> |: )/, "")}));
+    const line = el("div", {className: "line" + (sub ? " sub" : "")}, el("span", {className: "t", textContent: time}), body);
+    if (sub) groups[groups.length - 1].push(line); else groups.push([line]);
   }
   for (const group of groups) log.prepend(...group);
   while (log.childElementCount > 1500) log.lastElementChild.remove();
@@ -515,6 +537,7 @@ $("keepUp").onclick = () => bump(1); $("keepDown").onclick = () => bump(-1);
 $("keep").oninput = keepChanged;
 
 $("updateNow").onclick = () => act("update");
+$("bgPill").onclick = () => $("openSettings").click();
 $("bgSwitch").onchange = () => act("background", {value: $("bgSwitch").checked ? "on" : "off"});
 $("openBackups").onclick = () => act("open", {option: "backups"});
 $("openGame").onclick = () => act("open", {option: "game"});
@@ -526,20 +549,44 @@ const partNames = {"addon-settings": "Addon settings", "game-settings": "WoW set
 function pickedParts() { return [...document.querySelectorAll("#partChips input:checked")].map(i => i.value); }
 function partsChanged() {
   const picked = pickedParts();
-  $("restoreGo").disabled = !chosenBackup || picked.length === 0;
+  $("restoreGo").disabled = !chosenBackup || picked.length === 0 || comparing;
   $("partNote").textContent = picked.length === 0 ? "Tick at least one part." :
     picked.length === chosenParts.length ? "Everything in this backup is restored." :
     "Only the ticked parts are restored. The rest stays as it is on this PC, and this mix becomes your newest backup.";
 }
-function showParts(parts) {
+function showParts(parts, path) {
   chosenParts = parts;
   $("partChips").replaceChildren(...parts.map(name => {
     const box = el("input", {type: "checkbox", value: name, checked: true});
     box.onchange = partsChanged;
-    return el("label", {className: "part"}, box, partNames[name] || name);
+    return el("label", {className: "part"}, box, partNames[name] || name, el("em", {id: "diff-" + name}));
   }));
-  $("restoreParts").hidden = parts.length < 2;
+  $("restoreParts").hidden = parts.length === 0;
+  $("partDiff").textContent = "Comparing with this PC...";
   partsChanged();
+  compare(path);
+}
+// Says what restoring the chosen backup would change, part by part.
+let comparing = false;
+async function compare(path) {
+  let data;
+  comparing = true; partsChanged();
+  try { data = await api("/api/compare?path=" + encodeURIComponent(path)); }
+  catch (err) { data = null; }
+  if (path !== chosenBackup) return; // another backup was picked meanwhile; its own compare finishes up
+  comparing = false; partsChanged();
+  if (!data) { $("partDiff").textContent = ""; return; }
+  let total = 0; const addons = new Set();
+  for (const [name, d] of Object.entries(data.parts || {})) {
+    const mark = $("diff-" + name); if (!mark) continue;
+    const unit = name === "graphics" || name === "sound" ? "setting" : "file";
+    mark.textContent = d.changed ? d.changed + " " + unit + (d.changed === 1 ? "" : "s") + " differ" + (d.changed === 1 ? "s" : "") : "same as now";
+    mark.classList.toggle("diff", d.changed > 0);
+    total += d.changed; for (const n of d.names || []) addons.add(n);
+  }
+  const list = [...addons];
+  $("partDiff").textContent = total === 0 ? "This backup is the same as what's on this PC now." :
+    list.length ? "Addons affected: " + list.slice(0, 8).join(", ") + (list.length > 8 ? " and " + (list.length - 8) + " more" : "") : "";
 }
 $("restore").onclick = async () => {
   $("restoreError").textContent = ""; $("restoreGo").disabled = true; chosenBackup = ""; chosenParts = [];
@@ -566,7 +613,7 @@ $("restore").onclick = async () => {
         else sub.append(el("span", {className: "pc", textContent: b.pc}), "  " + b.age + " · " + b.files + " files · " + b.size);
         const text = el("span", {className: "txt"}, title, sub);
         const row = el("label", {className: "item"}, radio, text);
-        radio.onchange = () => { chosenBackup = b.path; showParts(b.parts || []);
+        radio.onchange = () => { chosenBackup = b.path; showParts(b.parts || [], b.path);
           for (const other of document.querySelectorAll("#restoreList .item")) other.classList.toggle("sel", other === row); };
         list.append(row);
       });
