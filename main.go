@@ -10,11 +10,13 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hisXLNC/SyncForever/addon"
 	"github.com/hisXLNC/SyncForever/internal/checks"
 	"github.com/hisXLNC/SyncForever/internal/core"
 	"github.com/hisXLNC/SyncForever/internal/ui"
+	"github.com/hisXLNC/SyncForever/internal/update"
 )
 
 // version is filled in when a release is built.
@@ -27,7 +29,8 @@ Start it without a command to open the window. Commands:
   play       sync, start the game, and back up when you quit
   sync       back up or restore, whichever is needed
   backup     upload this PC's settings as a new backup
-  restore    replace this PC's settings with the newest backup (--pick to choose one)
+  restore    replace this PC's settings with the newest backup (--pick to choose one,
+             --only addon-settings,sound to restore just those parts)
   undo       put back this PC's settings from before the last restore
   watch      the game is already running: back up when it closes
   list       show the backups
@@ -266,11 +269,21 @@ func run(args []string) error {
 		fs := flag.NewFlagSet("gui", flag.ContinueOnError)
 		port := fs.Int("port", 0, "port to use on this PC (0 picks a free one)")
 		noWindow := fs.Bool("no-window", false, "print the address instead of opening a window")
+		background := fs.Bool("background", false, "start without a window and look after the game (Windows starts it this way)")
+		checkEvery := fs.Duration("check-every", 10*time.Minute, "how often to look for other PCs' backups in the background")
+		resume := fs.Bool("resume", false, "take over from the version an update just replaced")
 		if err := fs.Parse(args); err != nil {
 			return nil
 		}
-		server := &ui.Server{App: app, Version: version, SelfTest: selfTest, KeepOpen: *noWindow}
-		return server.Run(*port, !*noWindow)
+		server := &ui.Server{App: app, Version: version, SelfTest: selfTest, KeepOpen: *noWindow,
+			Background: *background, CheckEvery: *checkEvery, Resume: *resume}
+		if api := os.Getenv("SYNCFOREVER_UPDATE_API"); api != "" {
+			update.API = api // for testing the updater
+		}
+		if err := server.Run(*port, !*noWindow); err != nil {
+			return err
+		}
+		return server.Restart()
 	case "help", "-h", "--help", "/?":
 		fmt.Printf(usage, version)
 		return nil
@@ -298,6 +311,7 @@ func run(args []string) error {
 		}
 	case "restore":
 		fs.BoolVar(&a.Pick, "pick", false, "choose a backup instead of taking the newest")
+		fs.StringVar(&a.Only, "only", "", "restore only these parts, e.g. --only addon-settings,sound")
 	}
 	if err := fs.Parse(args); err != nil {
 		return nil

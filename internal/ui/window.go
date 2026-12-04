@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,7 +41,11 @@ func OpenFolder(folder string) {
 // OpenWindow shows the page in a window of its own where a suitable browser is installed
 // (Edge is part of Windows), and otherwise in the default browser.
 func OpenWindow(address string) {
-	app := []string{"--app=" + address, "--window-size=820,900"}
+	height := 880
+	if screen := screenHeight(); screen > 0 && screen-16 < height {
+		height = max(screen-16, 520) // never taller than the screen
+	}
+	app := []string{"--app=" + address, fmt.Sprintf("--window-size=820,%d", height)}
 	switch runtime.GOOS {
 	case "windows":
 		var candidates []string

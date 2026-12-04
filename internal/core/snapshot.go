@@ -20,6 +20,7 @@ type Session struct {
 	*App
 	Cfg    Config
 	Opt    Options
+	Only   []string // a restore puts back only these parts (by 'set' name); empty means all
 	remote *remoteState
 }
 

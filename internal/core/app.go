@@ -167,6 +167,12 @@ var OptionHelp = map[string]string{
 	"addon-files":    "the addons themselves, so a new PC needs no addon installs (much larger backups)",
 }
 
+// OptionLabel names each part in plain words.
+var OptionLabel = map[string]string{
+	"addon-settings": "addon settings", "game-settings": "WoW settings", "graphics": "graphics",
+	"sound": "sound", "addon-files": "installed addons",
+}
+
 func defaultOptions() Options {
 	return Options{Keep: DefaultKeep, AddonSettings: true, GameSettings: true}
 }

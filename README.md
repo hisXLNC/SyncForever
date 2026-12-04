@@ -42,7 +42,15 @@ The window is shown by Microsoft Edge or Chrome in a window of its own (Edge is 
 
 ## Daily use
 
-Open SyncForever and press **Sync & Play** instead of using your usual game shortcut. It will:
+On Windows, SyncForever runs in the background: it starts with Windows and sits by the clock (its icon is a gold square with two arrows). Start the game however you like, from Battle.net or a shortcut, and SyncForever:
+
+- backs up your settings as soon as the game closes;
+- checks every 10 minutes, while the game is closed, for newer settings from your other PCs and brings them in;
+- shows a short Windows notification when it has backed up or brought in settings, or if something needs a look.
+
+Click the icon to open the window. Right-click it to sync now or quit. To switch this off, open **Settings** and turn off **Run in the background**.
+
+You can also press **Sync & Play** instead of using your usual game shortcut. It will:
 
 1. Pull down newer settings if another PC uploaded some.
 2. Start the game, or wait for you to start it from Battle.net.
@@ -53,6 +61,12 @@ You can leave the window open or close it while you play. If you close it, SyncF
 The window also shows whether anything is waiting to sync, lets you restore an older backup, has the switches for what to sync, and can open your backups folder or game folder.
 
 ![Choosing a backup to restore](docs/restore.png)
+
+After picking a backup, tick the parts to restore under **What to restore**, for example only addon settings. The other parts stay as they are on this PC, and the mix becomes your newest backup. From the command line: `restore --only addon-settings,sound`.
+
+### Updates
+
+SyncForever checks for a new version when it starts and a few times a day. With the window open, a banner offers **Update now**. Running only by the clock, it updates itself while the game is closed. It downloads the new version from this project's GitHub releases, checks it against the release's checksums, and swaps it in. Your settings and backups are not touched.
 
 On a new PC, do the setup, then press **Sync now**. If the PC already has settings of its own, you're asked which side to keep.
 
@@ -167,7 +181,7 @@ Don't play on two PCs at the same time; the PC that quits last would win.
 
 Before the first real sync, press **Check that SyncForever works on this PC** at the bottom of the window (or run `syncforever-cli selftest`).
 
-It runs 77 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
+It runs 80 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
 
 ## If the addon shows as out of date
 

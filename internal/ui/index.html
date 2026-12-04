@@ -13,15 +13,21 @@
   --green:#3ecf8e;--amber:#f5a524;--red:#f25f5c;--blue:#5aa9ff;
   --radius:14px;--shadow:0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px rgba(0,0,0,.25)}
 *{box-sizing:border-box}
+:root{color-scheme:dark}
 html{background:var(--bg)}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#2b3345;border-radius:99px;border:2px solid transparent;background-clip:padding-box}
+::-webkit-scrollbar-thumb:hover{background:#3d475d;background-clip:padding-box;border:2px solid transparent}
+::-webkit-scrollbar-corner{background:transparent}
 body{margin:0;min-height:100vh;color:var(--text);font:15px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
-  background:radial-gradient(900px 380px at 50% -140px,rgba(242,183,5,.10),transparent 70%),var(--bg);padding:24px 16px 32px}
-main{max-width:780px;margin:0 auto}
+  background:radial-gradient(900px 380px at 50% -140px,rgba(242,183,5,.10),transparent 70%),var(--bg);padding:16px 14px 14px}
+main{max-width:780px;margin:0 auto;display:flex;flex-direction:column;min-height:calc(100vh - 30px)}
 svg.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 
 /* header */
-header{display:flex;align-items:center;gap:14px;margin-bottom:18px}
-.logo{width:44px;height:44px;border-radius:12px;flex:none;display:grid;place-items:center;
+header{display:flex;align-items:center;gap:14px;margin-bottom:14px}
+.logo{width:42px;height:42px;border-radius:12px;flex:none;display:grid;place-items:center;
   background:linear-gradient(145deg,#2a2210,#171208);border:1px solid rgba(242,183,5,.35);color:var(--gold);box-shadow:0 6px 20px rgba(242,183,5,.12)}
 .logo svg{width:26px;height:26px;stroke-width:2.2}
 h1{font:700 23px/1.15 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;margin:0;letter-spacing:.2px}
@@ -30,8 +36,9 @@ h1 span{color:var(--gold)}
 .grow{flex:1;min-width:0}
 
 /* cards */
-.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;margin-bottom:16px;box-shadow:var(--shadow)}
-.card h2{display:flex;align-items:center;gap:8px;font-size:12px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);margin:0 0 14px;font-weight:650}
+.card{background:linear-gradient(180deg,var(--card2),var(--card));border:1px solid var(--line);border-radius:var(--radius);padding:14px 18px;margin-bottom:12px;box-shadow:var(--shadow)}
+.card h2{display:flex;align-items:center;gap:8px;font-size:12px;text-transform:uppercase;letter-spacing:1.1px;color:var(--muted);margin:0 0 12px;font-weight:650;flex-wrap:wrap}
+.card h2 .note{text-transform:none;letter-spacing:0;font-weight:400;color:var(--faint);font-size:12.5px}
 .card h2 .grow{flex:1}
 
 /* status */
@@ -40,17 +47,26 @@ h1 span{color:var(--gold)}
 .status[data-tone=ok]{--tone:var(--green)}.status[data-tone=info]{--tone:var(--blue)}
 .status[data-tone=warn]{--tone:var(--amber)}.status[data-tone=bad]{--tone:var(--red)}.status[data-tone=busy]{--tone:var(--blue)}
 .headline{display:flex;gap:14px;align-items:center}
-.badge{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--tone);
+.badge{width:42px;height:42px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--tone);
   background:color-mix(in srgb,var(--tone) 14%,transparent);border:1px solid color-mix(in srgb,var(--tone) 35%,transparent)}
 .badge svg{width:24px;height:24px}
 #headline{font:650 20px/1.25 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif}
 #detail{color:var(--muted);font-size:14px;margin-top:3px;overflow-wrap:anywhere}
-.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
-.stat{background:var(--field);border:1px solid var(--line);border-radius:11px;padding:10px 12px;min-width:0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:12px}
+.stat{background:var(--field);border:1px solid var(--line);border-radius:11px;padding:8px 12px;min-width:0}
 .stat .k{font-size:11.5px;text-transform:uppercase;letter-spacing:.9px;color:var(--faint)}
 .stat .v{font-weight:600;margin-top:2px;overflow-wrap:anywhere}
 .stat .s{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
-.links{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px}
+.links{display:flex;gap:16px;flex-wrap:wrap;margin-top:10px}
+
+/* update banner */
+.update{display:flex;align-items:center;gap:12px;padding:10px 14px;margin-bottom:12px;border-radius:var(--radius);
+  border:1px solid rgba(242,183,5,.45);background:linear-gradient(180deg,rgba(242,183,5,.12),rgba(242,183,5,.05))}
+.update svg.i{color:var(--gold)}
+.update .grow b{display:block}
+.update .grow span{color:var(--muted);font-size:13px}
+.update a{color:var(--muted);font-size:13px}
+.update a:hover{color:var(--text)}
 
 /* buttons */
 button{font:inherit;color:var(--text);background:#1e2533;border:1px solid var(--line2);border-radius:10px;padding:9px 15px;cursor:pointer;
@@ -61,21 +77,21 @@ button:focus-visible,input:focus-visible,summary:focus-visible,.item:focus-visib
 button:disabled{opacity:.42;cursor:not-allowed}
 button.primary{background:linear-gradient(180deg,var(--gold2),var(--gold));border-color:#d9a404;color:#1d1600;font-weight:700;box-shadow:0 6px 18px rgba(242,183,5,.18)}
 button.primary:hover:not(:disabled){background:linear-gradient(180deg,#ffdb6e,var(--gold2));border-color:var(--gold)}
-button.big{padding:12px 24px;font-size:16px;border-radius:12px}
+button.big{padding:10px 22px;font-size:16px;border-radius:12px}
 button.small{padding:5px 11px;font-size:13px;border-radius:8px}
 button.link{background:none;border:none;color:var(--muted);padding:0;font-size:13px;gap:6px}
 button.link:hover:not(:disabled){background:none;color:var(--text)}
 button.link svg{width:15px;height:15px}
-.actions{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:16px}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
 
 /* what to sync */
-.opts{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.opts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .opt.wide{grid-column:1/-1}
-.opt{display:flex;gap:12px;align-items:center;cursor:pointer;padding:12px 14px;border-radius:12px;background:var(--field);border:1px solid var(--line);transition:border-color .15s,background .15s}
+.opt{display:flex;gap:12px;align-items:center;cursor:pointer;padding:9px 12px;border-radius:12px;background:var(--field);border:1px solid var(--line);transition:border-color .15s,background .15s}
 .opt:hover{border-color:var(--line2)}
 .opt:has(input:checked){border-color:rgba(242,183,5,.45);background:linear-gradient(180deg,rgba(242,183,5,.07),rgba(242,183,5,.02))}
 .opt:has(input:disabled){cursor:default;opacity:.7}
-.opt .ico{width:36px;height:36px;border-radius:10px;display:grid;place-items:center;flex:none;background:#1b2130;color:var(--muted)}
+.opt .ico{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:none;background:#1b2130;color:var(--muted)}
 .opt:has(input:checked) .ico{background:var(--goldsoft);color:var(--gold)}
 .opt .txt{flex:1;min-width:0}
 .opt b{font-weight:600;display:block}
@@ -87,17 +103,17 @@ input.switch::after{content:"";position:absolute;top:2px;left:2px;width:17px;hei
 input.switch:checked{background:var(--gold);border-color:var(--gold)}
 input.switch:checked::after{transform:translateX(17px);background:#1d1600}
 input.switch:disabled{cursor:default}
-.keep{display:flex;align-items:center;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--line);flex-wrap:wrap}
-.keep label{font-weight:600}
+.keep{display:flex;align-items:center;gap:8px;margin-left:auto;text-transform:none;letter-spacing:0;font-size:13px;color:var(--muted);font-weight:400}
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line2);border-radius:10px;overflow:hidden;background:var(--field)}
-.stepper button{border:none;border-radius:0;background:none;padding:6px 12px;font-size:17px;line-height:1}
-.stepper input{width:46px;text-align:center;border:none;background:none;padding:6px 0;font-weight:600;-moz-appearance:textfield;appearance:textfield}
+.stepper button{border:none;border-radius:0;background:none;padding:3px 10px;font-size:16px;line-height:1}
+.stepper input{width:38px;text-align:center;border:none;background:none;padding:3px 0;font-weight:600;color:var(--text);-moz-appearance:textfield;appearance:textfield}
 .stepper input::-webkit-inner-spin-button,.stepper input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
 .saved{color:var(--green);font-size:13px;opacity:0;transition:opacity .3s}
 .saved.on{opacity:1}
 
 /* activity */
-#log{background:var(--field);border:1px solid var(--line);border-radius:11px;padding:8px 0;height:200px;overflow:auto;
+.card.activity{flex:1;display:flex;flex-direction:column;min-height:0}
+#log{background:var(--field);border:1px solid var(--line);border-radius:11px;padding:6px 0;flex:1;min-height:150px;height:150px;overflow:auto;
   font:12.5px/1.55 "Cascadia Mono",Consolas,"SF Mono",Menlo,monospace;color:#c6ccd8}
 #log .line{display:flex;gap:12px;padding:1px 14px;white-space:pre-wrap;overflow-wrap:anywhere}
 #log .t{color:var(--faint);flex:none}
@@ -109,7 +125,7 @@ footer{display:flex;gap:18px;color:var(--faint);font-size:12.5px;flex-wrap:wrap;
 input[type=text],input[type=password],input[type=number]{font:inherit;color:var(--text);background:var(--field);border:1px solid var(--line2);
   border-radius:10px;padding:9px 11px;width:100%;min-width:0;transition:border-color .15s}
 input[type=text]:hover,input[type=password]:hover{border-color:#3d475d}
-.stepper input[type=number]{border:none;border-radius:0;width:46px;padding:6px 0}
+.stepper input[type=number]{border:none;border-radius:0;width:38px;padding:3px 0}
 
 /* dialogs */
 .shade{position:fixed;inset:0;background:rgba(4,6,10,.72);backdrop-filter:blur(3px);display:none;align-items:flex-start;justify-content:center;padding:28px 14px;overflow:auto;z-index:5}
@@ -147,6 +163,12 @@ label.f{display:block;margin:16px 0 6px;font-weight:600;font-size:14px}
 .item svg{color:var(--gold)}
 .tag{font-size:11px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;padding:2px 7px;border-radius:6px;background:var(--goldsoft);color:var(--gold);margin-left:8px;vertical-align:1px}
 .pc{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:#1f2738;color:#c6ccd8;border:1px solid var(--line2)}
+.parts{margin-top:14px}
+.parts .chips{display:flex;flex-wrap:wrap;gap:8px}
+.part{display:inline-flex;align-items:center;gap:8px;padding:7px 13px;border:1px solid var(--line2);border-radius:999px;cursor:pointer;background:var(--field);user-select:none}
+.part:has(input:checked){border-color:rgba(242,183,5,.55);background:var(--goldsoft)}
+.part input{accent-color:var(--gold);margin:0}
+.parts small{display:block;color:var(--muted);margin-top:8px}
 .group{font-size:12px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:16px 0 7px}
 .choice{display:flex;width:100%;justify-content:flex-start;text-align:left;margin-top:8px;padding:12px 15px}
 .path{font:13px "Cascadia Mono",Consolas,Menlo,monospace;background:var(--field);border:1px solid var(--line);border-radius:10px;padding:9px 12px;overflow-wrap:anywhere}
@@ -199,6 +221,13 @@ summary:hover{color:var(--text)}
     <button id="openSettings"><svg class="i" aria-hidden="true"><use href="#i-gear"/></svg><span>Settings</span></button>
   </header>
 
+  <div class="update" id="updateBar" hidden role="status">
+    <svg class="i" aria-hidden="true"><use href="#i-down"/></svg>
+    <div class="grow"><b id="updateTitle"></b><span>Your settings and backups stay as they are.</span></div>
+    <a id="updateNotes" href="#" target="_blank" rel="noopener noreferrer">What's new</a>
+    <button class="primary small" id="updateNow">Update now</button>
+  </div>
+
   <section class="card status" id="statusCard" data-tone="busy" aria-live="polite">
     <div class="headline">
       <div class="badge" id="badge"><svg class="i"><use href="#i-sync"/></svg></div>
@@ -223,24 +252,22 @@ summary:hover{color:var(--text)}
   </div>
 
   <section class="card">
-    <h2>What to sync</h2>
+    <h2>What to sync <span class="note">· for all your PCs</span>
+      <span class="keep"><label for="keep">Keep</label>
+        <span class="stepper"><button id="keepDown" aria-label="Keep fewer">&minus;</button><input type="number" id="keep" min="1" max="999" value="7"><button id="keepUp" aria-label="Keep more">+</button></span>
+        <span>backups</span><span class="saved" id="keepSaved">Saved</span></span>
+    </h2>
     <div class="opts">
-      <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-puzzle"/></svg></span><span class="txt"><b>Addon settings</b><small>Every addon's saved settings and profiles</small></span><input type="checkbox" class="switch" data-opt="addon-settings"></label>
-      <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-keys"/></svg></span><span class="txt"><b>WoW settings</b><small>Keybinds, macros, interface, chat and layout</small></span><input type="checkbox" class="switch" data-opt="game-settings"></label>
-      <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg></span><span class="txt"><b>Graphics</b><small>Resolution and quality. Leave off if your PCs have different screens</small></span><input type="checkbox" class="switch" data-opt="graphics"></label>
-      <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg></span><span class="txt"><b>Sound</b><small>Volume levels and sound options. Your speakers stay as each PC has them</small></span><input type="checkbox" class="switch" data-opt="sound"></label>
-      <label class="opt wide"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg></span><span class="txt"><b>Installed addons</b><small>The addons themselves. Backups get much larger</small></span><input type="checkbox" class="switch" data-opt="addon-files"></label>
-    </div>
-    <div class="keep">
-      <label for="keep">Backups to keep</label>
-      <div class="stepper"><button id="keepDown" aria-label="Keep fewer">&minus;</button><input type="number" id="keep" min="1" max="999" value="7"><button id="keepUp" aria-label="Keep more">+</button></div>
-      <span class="saved" id="keepSaved">Saved</span>
-      <span class="hint grow">These choices apply to all your PCs.</span>
+      <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-puzzle"/></svg></span><span class="txt"><b>Addon settings</b><small>Saved settings and profiles</small></span><input type="checkbox" class="switch" data-opt="addon-settings"></label>
+      <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-keys"/></svg></span><span class="txt"><b>WoW settings</b><small>Keybinds, macros, chat, layout</small></span><input type="checkbox" class="switch" data-opt="game-settings"></label>
+      <label class="opt" title="Leave off if your PCs have different screens"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg></span><span class="txt"><b>Graphics</b><small>Resolution and quality</small></span><input type="checkbox" class="switch" data-opt="graphics"></label>
+      <label class="opt" title="Which speakers or headset to use stays as each PC has it"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg></span><span class="txt"><b>Sound</b><small>Volume and sound options</small></span><input type="checkbox" class="switch" data-opt="sound"></label>
+      <label class="opt wide"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg></span><span class="txt"><b>Installed addons</b><small>The addons themselves. Makes backups much larger</small></span><input type="checkbox" class="switch" data-opt="addon-files"></label>
     </div>
   </section>
 
-  <section class="card">
-    <h2><span class="grow">Activity</span><button class="link" id="clearLog">Clear</button></h2>
+  <section class="card activity">
+    <h2><span class="grow">Activity <span class="note">· newest first</span></span><button class="link" id="clearLog">Clear</button></h2>
     <div id="log" tabindex="0" aria-label="Activity log"><div class="empty">Nothing yet. What SyncForever does will show up here.</div></div>
   </section>
 
@@ -254,6 +281,7 @@ summary:hover{color:var(--text)}
   <button class="x" data-close="settings" aria-label="Close" title="Close (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
   <h3 id="st">Settings for this PC</h3>
   <p id="settingsIntro">Tell SyncForever where the game is and where to keep your backups.</p>
+  <label class="opt" id="bgOpt" hidden style="margin-bottom:14px"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span><span class="txt"><b>Run in the background</b><small>Starts with Windows, sits by the clock, keeps your settings up to date and backs up whenever the game closes, however you start it.</small></span><input type="checkbox" class="switch" id="bgSwitch"></label>
   <div class="locate"><button id="locate"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Find my folders automatically</span></button><span class="hint" id="locateState" role="status">Looks for the game and your cloud drive on this PC.</span></div>
   <label class="f" for="wow">Game folder</label>
   <div class="row"><input type="text" id="wow" spellcheck="false"><button data-browse="wow" data-title="Choose the game folder">Browse...</button></div>
@@ -295,6 +323,11 @@ summary:hover{color:var(--text)}
   <h3 id="rt">Restore a backup</h3>
   <p id="restoreIntro"></p>
   <div id="restoreList"></div>
+  <div class="parts" id="restoreParts" hidden>
+    <div class="group">What to restore</div>
+    <div class="chips" id="partChips"></div>
+    <small id="partNote"></small>
+  </div>
   <div class="error" id="restoreError" role="alert"></div>
   <div class="buttons"><button id="restoreCancel">Cancel</button><button class="primary" id="restoreGo" disabled>Restore</button></div>
 </div></div>
@@ -348,13 +381,27 @@ async function act(name, extra) {
 
 const ICON = {ok: "check", down: "down", up: "up", swap: "swap", bad: "alert", game: "game", hello: "hand", empty: "inbox", busy: "sync"};
 function setIcon(svg, name) { svg.querySelector("use").setAttribute("href", "#i-" + name); }
+let firstVersion = null;
 function render() {
   const s = state, st = s.status;
+  if (firstVersion === null) firstVersion = s.version;
+  else if (s.version !== firstVersion) { location.reload(); return; } // an update took over
   $("version").textContent = "SyncForever " + s.version;
+  const bg = !!(s.background && s.background.on);
+  $("updateBar").hidden = !s.update;
+  if (s.update) {
+    $("updateTitle").textContent = "SyncForever " + s.update.version + " is ready";
+    $("updateNotes").href = s.update.page;
+    $("updateNow").disabled = s.busy || s.game;
+    $("updateNow").title = s.game ? "Close the game first" : "";
+  }
+  $("bgOpt").hidden = !(s.background && s.background.supported);
+  if (!$("bgSwitch").matches(":active")) $("bgSwitch").checked = bg;
   let tone = "busy", icon = "busy", head = "Checking...", text = "";
   if (!s.configured) { tone = "info"; icon = "hello"; head = "Welcome! Let's set up this PC"; text = "Open Settings to choose your game folder and where to keep backups."; }
   else if (s.waiting && s.game) { tone = "info"; icon = "game"; head = "Have fun! Your settings are backed up when you quit"; text = "You can close this window; SyncForever keeps going until the backup is made."; }
   else if (s.busy) { tone = "busy"; icon = "busy"; head = s.busy_label || "Working..."; text = s.waiting ? "You can close this window; SyncForever keeps going until the backup is made." : ""; }
+  else if (s.game && bg) { tone = "info"; icon = "game"; head = "WoW is running"; text = "Your settings are backed up as soon as you close the game."; }
   else if (s.game) { tone = "warn"; icon = "game"; head = "WoW is running"; text = "Nothing syncs while the game runs. Press \"Back up when I quit\" and your settings are saved after you close the game."; }
   else if (s.problem) { tone = "bad"; icon = "bad"; head = "Can't check right now"; text = s.problem; }
   else if (st) {
@@ -382,6 +429,7 @@ function render() {
   const ready = s.configured && !s.busy;
   const play = $("play");
   if (s.waiting) { $("playText").textContent = "Stop waiting"; setIcon(play.querySelector("svg"), "stop"); play.dataset.action = "stop"; play.disabled = false; }
+  else if (s.game && bg) { $("playText").textContent = "Backs up when you quit"; setIcon(play.querySelector("svg"), "game"); play.dataset.action = "watch"; play.disabled = true; }
   else if (s.game) { $("playText").textContent = "Back up when I quit"; setIcon(play.querySelector("svg"), "game"); play.dataset.action = "watch"; play.disabled = !ready; }
   else { $("playText").textContent = "Sync & Play"; setIcon(play.querySelector("svg"), "play"); play.dataset.action = "play"; play.disabled = !ready; }
   $("sync").disabled = $("restore").disabled = !ready || s.game;
@@ -428,20 +476,25 @@ for (const box of document.querySelectorAll("[data-opt]"))
 // Activity log: one line per message, with the time it arrived.
 function lineKind(text) {
   if (/^(ok|skipped) /.test(text) || /^\s/.test(text)) return "dim";
-  if (/^(Backed up|Restored|Already up to date|Self-test passed|Settings saved|Installed|Keeping the newest|Game is running|Game closed)/.test(text)) return "ok";
+  if (/^(Backed up|Restored|Already up to date|Self-test passed|Settings saved|Installed|Keeping the newest|Game is running|Game closed|Updated to|SyncForever now runs)/.test(text)) return "ok";
   if (/(FAILED|isn't|doesn't|Couldn't|can't|Can't|missing|rejected|refus|damaged|didn't|not allowed|Nothing was|Stopped|Cancelled|running \()/.test(text)) return "bad";
   return "";
 }
+// Newest first: each new line goes on top. Indented lines belong to the line above them,
+// so a message and its details stay together in reading order.
 function addLog(lines) {
-  const log = $("log"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+  const log = $("log"), stick = log.scrollTop < 30;
   const empty = log.querySelector(".empty"); if (empty) empty.remove();
   const time = new Date().toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+  const groups = [];
   for (const text of lines) {
     if (text === "") continue;
-    log.append(el("div", {className: "line"}, el("span", {className: "t", textContent: time}), el("span", {className: lineKind(text), textContent: text})));
+    const line = el("div", {className: "line"}, el("span", {className: "t", textContent: time}), el("span", {className: lineKind(text), textContent: text}));
+    if (/^\s/.test(text) && groups.length) groups[groups.length - 1].push(line); else groups.push([line]);
   }
-  while (log.childElementCount > 1500) log.firstElementChild.remove();
-  if (stick) log.scrollTop = log.scrollHeight;
+  for (const group of groups) log.prepend(...group);
+  while (log.childElementCount > 1500) log.lastElementChild.remove();
+  if (stick) log.scrollTop = 0;
 }
 $("clearLog").onclick = () => $("log").replaceChildren(el("div", {className: "empty", textContent: "Cleared."}));
 
@@ -461,13 +514,36 @@ function bump(by) { const n = (parseInt($("keep").value, 10) || 7) + by; $("keep
 $("keepUp").onclick = () => bump(1); $("keepDown").onclick = () => bump(-1);
 $("keep").oninput = keepChanged;
 
+$("updateNow").onclick = () => act("update");
+$("bgSwitch").onchange = () => act("background", {value: $("bgSwitch").checked ? "on" : "off"});
 $("openBackups").onclick = () => act("open", {option: "backups"});
 $("openGame").onclick = () => act("open", {option: "game"});
 
 // ---- restore
-let chosenBackup = "";
+let chosenBackup = "", chosenParts = [];
+const partNames = {"addon-settings": "Addon settings", "game-settings": "WoW settings", "graphics": "Graphics",
+  "sound": "Sound", "addon-files": "Installed addons"};
+function pickedParts() { return [...document.querySelectorAll("#partChips input:checked")].map(i => i.value); }
+function partsChanged() {
+  const picked = pickedParts();
+  $("restoreGo").disabled = !chosenBackup || picked.length === 0;
+  $("partNote").textContent = picked.length === 0 ? "Tick at least one part." :
+    picked.length === chosenParts.length ? "Everything in this backup is restored." :
+    "Only the ticked parts are restored. The rest stays as it is on this PC, and this mix becomes your newest backup.";
+}
+function showParts(parts) {
+  chosenParts = parts;
+  $("partChips").replaceChildren(...parts.map(name => {
+    const box = el("input", {type: "checkbox", value: name, checked: true});
+    box.onchange = partsChanged;
+    return el("label", {className: "part"}, box, partNames[name] || name);
+  }));
+  $("restoreParts").hidden = parts.length < 2;
+  partsChanged();
+}
 $("restore").onclick = async () => {
-  $("restoreError").textContent = ""; $("restoreGo").disabled = true; chosenBackup = "";
+  $("restoreError").textContent = ""; $("restoreGo").disabled = true; chosenBackup = ""; chosenParts = [];
+  $("restoreParts").hidden = true;
   $("restoreList").replaceChildren(el("p", {textContent: "Looking for backups..."}));
   $("restoreIntro").textContent = "";
   show("restoreBox", true);
@@ -490,7 +566,7 @@ $("restore").onclick = async () => {
         else sub.append(el("span", {className: "pc", textContent: b.pc}), "  " + b.age + " · " + b.files + " files · " + b.size);
         const text = el("span", {className: "txt"}, title, sub);
         const row = el("label", {className: "item"}, radio, text);
-        radio.onchange = () => { chosenBackup = b.path; $("restoreGo").disabled = false;
+        radio.onchange = () => { chosenBackup = b.path; showParts(b.parts || []);
           for (const other of document.querySelectorAll("#restoreList .item")) other.classList.toggle("sel", other === row); };
         list.append(row);
       });
@@ -501,7 +577,11 @@ $("restore").onclick = async () => {
   } catch (err) { $("restoreList").replaceChildren(); $("restoreError").textContent = err.message; }
 };
 $("restoreCancel").onclick = () => show("restoreBox", false);
-$("restoreGo").onclick = () => { show("restoreBox", false); act("restore", {path: chosenBackup}); };
+$("restoreGo").onclick = () => {
+  const picked = pickedParts(), some = picked.length < chosenParts.length;
+  show("restoreBox", false);
+  act("restore", some ? {path: chosenBackup, value: picked.join(",")} : {path: chosenBackup});
+};
 
 // ---- settings
 let pinned = "", settings = null;

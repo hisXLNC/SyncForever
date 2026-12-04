@@ -235,14 +235,15 @@ func (s *Session) Backup() error {
 
 // BackupInfo describes one backup that can be restored.
 type BackupInfo struct {
-	Path  string `json:"path"`
-	Label string `json:"label"`
-	When  string `json:"when"`
-	Age   string `json:"age"`
-	PC    string `json:"pc"`
-	Size  string `json:"size"`
-	Files int    `json:"files"`
-	Undo  bool   `json:"undo"`
+	Path  string   `json:"path"`
+	Label string   `json:"label"`
+	When  string   `json:"when"`
+	Age   string   `json:"age"`
+	PC    string   `json:"pc"`
+	Size  string   `json:"size"`
+	Files int      `json:"files"`
+	Undo  bool     `json:"undo"`
+	Parts []string `json:"parts"` // what it holds that is switched on here, by 'set' name
 }
 
 // RestoreChoices lists what can be restored: the newest 15 backups, newest first, then the
@@ -261,7 +262,7 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 		info, _ := os.Stat(snaps[i])
 		size := HumanSize(info.Size())
 		list = append(list, BackupInfo{Path: snaps[i], When: LongWhen(m.Time), Age: HumanAge(m.Time), PC: m.PC,
-			Size: size, Files: m.Files,
+			Size: size, Files: m.Files, Parts: s.partsHere(m),
 			Label: fmt.Sprintf("%s  -  %s, from %s, %s", LongWhen(m.Time), HumanAge(m.Time), m.PC, size)})
 	}
 	undo := s.LocalBackupList()
@@ -272,13 +273,16 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 		}
 		info, _ := os.Stat(undo[i])
 		list = append(list, BackupInfo{Path: undo[i], When: LongWhen(m.Time), Age: HumanAge(m.Time), PC: m.PC,
-			Size: HumanSize(info.Size()), Files: m.Files, Undo: true,
+			Size: HumanSize(info.Size()), Files: m.Files, Undo: true, Parts: s.partsHere(m),
 			Label: fmt.Sprintf("Undo: this PC's settings from before a restore on %s (%s)", LongWhen(m.Time), HumanAge(m.Time))})
 	}
 	return list, nil
 }
 
 func (s *Session) restoreAndShare(chosen, latest string) error {
+	if len(s.Only) > 0 {
+		return s.restoreParts(chosen)
+	}
 	if err := s.doRestore(chosen); err != nil {
 		return err
 	}
@@ -295,6 +299,13 @@ func (s *Session) latestSnapshot() string {
 		return snaps[len(snaps)-1]
 	}
 	return ""
+}
+
+// NewerBackupWaiting reports whether another PC has made a backup this PC hasn't seen yet.
+// It only looks at names, so it is cheap enough to ask every few minutes.
+func (s *Session) NewerBackupWaiting() bool {
+	latest := s.latestSnapshot()
+	return latest != "" && filepath.Base(latest) != s.loadState().LastSnapshot
 }
 
 func (s *Session) noBackups() error {
@@ -330,6 +341,92 @@ func (s *Session) Restore(pick bool) error {
 		return err
 	}
 	return s.RestoreFrom(chosen)
+}
+
+// restoreParts restores only the kinds listed in s.Only and leaves everything else on this PC
+// as it is. The mix is new, so it then becomes the newest backup for the other PCs.
+func (s *Session) restoreParts(chosen string) error {
+	manifest, err := ReadManifest(chosen)
+	if err != nil {
+		return err
+	}
+	inBackup := map[string]bool{}
+	for _, name := range BackupKinds(manifest) {
+		inBackup[name] = true
+	}
+	flags := map[string]bool{}
+	for _, key := range optionKeys {
+		flags[key] = false
+	}
+	var names []string
+	for _, name := range s.Only {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if alias, ok := optionAliases[name]; ok {
+			name = alias
+		}
+		key, ok := optionKeys[name]
+		switch {
+		case !ok:
+			return errf("There is no part called %q. Use: %s", name, strings.Join(OptionNames, ", "))
+		case !s.Opt.Get(name):
+			return errf("%s is switched off, so it can't be restored. Switch it on first.", capitalize(OptionLabel[name]))
+		case !inBackup[name]:
+			return errf("That backup has no %s in it. Nothing was restored.", OptionLabel[name])
+		}
+		if !flags[key] {
+			names = append(names, OptionLabel[name])
+		}
+		flags[key] = true
+	}
+	full := s.Opt
+	s.Opt = optionsFromMap(flags, Options{Keep: full.Keep})
+	s.say("Restoring only: %s.", strings.Join(names, ", "))
+	err = s.doRestore(chosen)
+	s.Opt = full
+	if err != nil {
+		return err
+	}
+	// Until the mix is backed up, this PC no longer matches any backup as a whole.
+	st := s.loadState()
+	writeJSON(s.stateFile(), state{LastSnapshot: st.LastSnapshot, Opts: s.Opt.Map()})
+	s.say("Saving this PC's settings as the newest backup so your other PCs get the same mix.")
+	return s.doBackup(nil)
+}
+
+// partsHere lists what a backup holds that is also switched on on this PC.
+func (s *Session) partsHere(m *Manifest) []string {
+	out := []string{}
+	for _, name := range BackupKinds(m) {
+		if s.Opt.Get(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// BackupKinds lists the parts (by their 'set' names) a backup holds.
+func BackupKinds(m *Manifest) []string {
+	has := map[string]bool{"addon-settings": true, "game-settings": true}
+	for name, key := range optionKeys {
+		if value, ok := m.Opts[key]; ok {
+			has[name] = value
+		}
+	}
+	if _, ok := m.Opts["include_graphics"]; !ok {
+		has["graphics"], has["sound"] = m.Opts[legacyConfigKey], m.Opts[legacyConfigKey]
+	}
+	for _, root := range m.Roots {
+		if root == "AddOns" {
+			has["addon-files"] = true
+		}
+	}
+	var out []string
+	for _, name := range OptionNames {
+		if has[name] {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // RestoreFrom restores one particular backup; it must be one of RestoreChoices.
@@ -787,6 +884,7 @@ type Args struct {
 	Option   string // set
 	Value    string // set
 	Count    int    // keep
+	Only     string // restore: only these parts, e.g. "addon-settings,sound"
 }
 
 // Commands are the names Run understands.
@@ -815,6 +913,9 @@ func (a *App) Run(command string, args Args) error {
 	case "backup":
 		err = s.Backup()
 	case "restore":
+		if args.Only != "" {
+			s.Only = strings.Split(args.Only, ",")
+		}
 		err = s.Restore(args.Pick)
 	case "undo":
 		err = s.Undo()

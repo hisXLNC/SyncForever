@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/hisXLNC/SyncForever/internal/core"
+	"github.com/hisXLNC/SyncForever/internal/update"
 )
 
 //go:embed index.html
@@ -60,6 +61,11 @@ type Server struct {
 	Version  string
 	SelfTest func(out io.Writer) bool // runs the built-in checks
 	KeepOpen bool                     // don't exit when the window goes away (used when testing)
+	// Background is set when Windows starts SyncForever at sign-in: no window, just the icon.
+	// Elsewhere it turns on looking after the game without an icon (used when testing).
+	Background bool
+	CheckEvery time.Duration // how often to look for other PCs' backups while in the background
+	Resume     bool          // take over from the version just replaced, on its address
 
 	token string
 	mu    sync.Mutex
@@ -77,8 +83,23 @@ type Server struct {
 	windows   int       // pages connected right now
 	lastGone  time.Time // when the last page went away (or when the program started)
 	done      chan struct{}
+	quitOnce  sync.Once
 	reopen    func()
+	address   string
+
+	tray         trayIcon
+	sawGame      bool      // the game ran since the last look
+	playHandles  bool      // Sync & Play is looking after this game session itself
+	autoPending  bool      // a sync is wanted as soon as nothing else runs
+	pendingLabel string    // what to call it
+	lastCheck    time.Time // when other PCs' backups were last looked for
+
+	update  *update.Release // a newer version that can be installed
+	restart string          // after closing, start this program (the version just installed)
+	port    int
 }
+
+func (s *Server) quit() { s.quitOnce.Do(func() { close(s.done) }) }
 
 // Write collects what the sync logic prints, a line at a time.
 func (s *Server) Write(p []byte) (int, error) {
@@ -176,6 +197,7 @@ func (s *Server) refreshStatus() {
 	s.mu.Lock()
 	s.status, s.problem = out, problem
 	s.mu.Unlock()
+	s.updateTray()
 }
 
 func (s *Server) watchGame() {
@@ -187,6 +209,8 @@ func (s *Server) watchGame() {
 		s.mu.Lock()
 		s.game = running
 		s.mu.Unlock()
+		s.lookAfterGame(running)
+		s.updateTray()
 		select {
 		case <-s.done:
 			return
@@ -202,8 +226,8 @@ func (s *Server) watchWindow() {
 		s.mu.Lock()
 		quit := s.windows == 0 && time.Since(s.lastGone) > 6*time.Second && !s.busy && !s.KeepOpen
 		s.mu.Unlock()
-		if quit {
-			close(s.done)
+		if quit && !s.backgroundOn() {
+			s.quit()
 			return
 		}
 	}
@@ -234,6 +258,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"version": s.Version, "configured": s.App.LoadConfig() != nil, "busy": s.busy, "busy_label": s.busyLabel,
 		"waiting": s.waiting, "game": s.game, "question": s.question, "status": s.status, "problem": s.problem,
 		"log": append([]string{}, s.log[from:]...), "log_next": len(s.log),
+		"background": map[string]bool{"supported": backgroundSupported(), "on": s.backgroundOn()},
+		"update":     s.updateInfo(),
 	})
 }
 
@@ -263,6 +289,14 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		})
 	case "stop":
 		s.App.CancelWait()
+	case "update":
+		started = s.installUpdate()
+	case "background":
+		if !backgroundSupported() {
+			s.fail(w, 400, "Running in the background is only available on Windows so far.")
+			return
+		}
+		s.setBackground(in.Value == "on")
 	case "open":
 		// Only ever this PC's own game folder or backups folder, never a path from the page.
 		cfg := s.App.LoadConfig()
@@ -292,6 +326,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			session, err := s.App.OpenSession(true)
 			if err != nil {
 				return err
+			}
+			if in.Value != "" {
+				session.Only = strings.Split(in.Value, ",")
 			}
 			err = session.RestoreFrom(in.Path)
 			if closeErr := session.Close(); err == nil {
@@ -570,7 +607,11 @@ func (s *Server) handleAlive(w http.ResponseWriter, r *http.Request) {
 		s.mu.Lock()
 		s.windows--
 		s.lastGone = time.Now()
+		last := s.windows == 0
 		s.mu.Unlock()
+		if last && s.backgroundOn() {
+			go s.tellAboutTray()
+		}
 	}()
 	for {
 		if _, err := io.WriteString(w, ": here\n\n"); err != nil {
@@ -639,28 +680,59 @@ func (s *Server) alreadyOpen() string {
 // Run shows the window and returns when it has been closed and nothing is in progress.
 // With show false it only prints the address (for testing).
 func (s *Server) Run(port int, show bool) error {
-	if show {
+	if exe, err := os.Executable(); err == nil {
+		go update.Cleanup(exe) // the copy an update left behind
+	}
+	if s.Resume {
+		show = false // the window is already open and reconnects by itself
+	} else if show || s.Background {
 		if address := s.alreadyOpen(); address != "" {
-			OpenWindow(address)
-			return nil
+			if !s.Background {
+				OpenWindow(address)
+			}
+			return nil // already running; at sign-in there is nothing more to do
 		}
+	}
+	if s.Background && !s.backgroundOn() {
+		setStartup(false) // switched off since; Windows shouldn't start it again
+		return nil
+	}
+	if s.CheckEvery <= 0 {
+		s.CheckEvery = 10 * time.Minute
 	}
 	raw := make([]byte, 16)
 	if _, err := rand.Read(raw); err != nil {
 		return err
 	}
 	s.token = hex.EncodeToString(raw)
+	if token := os.Getenv(resumeTokenVariable); s.Resume && token != "" {
+		s.token = token
+		os.Unsetenv(resumeTokenVariable)
+	}
 	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	for tries := 0; err != nil && s.Resume && tries < 30; tries++ {
+		time.Sleep(500 * time.Millisecond) // the previous version may still be letting go of it
+		listener, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	}
 	if err != nil {
 		return fmt.Errorf("couldn't open the window (%v)", err)
 	}
+	defer listener.Close()
+	s.port = listener.Addr().(*net.TCPAddr).Port
 	host := listener.Addr().String()
 	address := "http://" + host + "/?t=" + s.token
 	s.done = make(chan struct{})
+	s.address = address
 	s.lastGone = time.Now().Add(2 * time.Minute) // time for the window to appear
+	s.lastCheck = time.Now()
+	if s.Background {
+		// Just signed in to Windows: catch up on what other PCs did, and on any game played
+		// while SyncForever wasn't running.
+		s.autoPending, s.pendingLabel = true, "Syncing..."
+	}
 	s.App.Out = s
 	s.App.Ask = s.ask
-	if show {
+	if show || s.Background {
 		s.reopen = func() { OpenWindow(address) }
 	}
 
@@ -704,14 +776,38 @@ func (s *Server) Run(port int, show bool) error {
 		defer os.Remove(s.instanceFile())
 	}
 	go http.Serve(listener, mux)
+	if s.backgroundOn() {
+		if err := setStartup(true); err != nil { // also follows the program if it was moved
+			s.say("Couldn't set SyncForever to start with Windows (%v).", err)
+		}
+		s.showTray()
+	}
 	go s.watchGame()
 	go s.watchWindow()
+	go s.watchUpdates()
+	if s.Resume {
+		s.say("Updated to SyncForever %s.", s.Version)
+	}
 	s.start("Checking...", true, nil)
-	if show {
+	if show && !s.Background {
 		OpenWindow(address)
-	} else {
+	} else if !s.Resume {
 		fmt.Println(address)
 	}
 	<-s.done
+	s.mu.Lock()
+	tray := s.tray
+	s.tray = nil
+	s.mu.Unlock()
+	if tray != nil {
+		tray.Close()
+	}
 	return nil
+}
+
+func (s *Server) updateInfo() *updateJSON {
+	if s.update == nil {
+		return nil
+	}
+	return &updateJSON{Version: s.update.Version, Page: s.update.Page}
 }
