@@ -16,3 +16,5 @@ func setStartup(bool) error { return nil }
 func startupEntry() string { return "" }
 
 func screenHeight() int { return 0 }
+
+func focusWindow() bool { return false }

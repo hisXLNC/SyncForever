@@ -93,6 +93,7 @@ type Server struct {
 	autoPending  bool      // a sync is wanted as soon as nothing else runs
 	pendingLabel string    // what to call it
 	lastCheck    time.Time // when other PCs' backups were last looked for
+	lastOpened   time.Time // when a window was last opened from the icon
 
 	update  *update.Release // a newer version that can be installed
 	restart string          // after closing, start this program (the version just installed)
@@ -715,7 +716,7 @@ func (s *Server) Run(port int, show bool) error {
 		show = false // the window is already open and reconnects by itself
 	} else if show || s.Background {
 		if address := s.alreadyOpen(); address != "" {
-			if !s.Background {
+			if !s.Background && !focusWindow() {
 				OpenWindow(address)
 			}
 			return nil // already running; at sign-in there is nothing more to do

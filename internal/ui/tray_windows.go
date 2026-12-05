@@ -39,6 +39,9 @@ var (
 	procRegisterWindowMessage    = user32.NewProc("RegisterWindowMessageW")
 	procCreateIconFromResourceEx = user32.NewProc("CreateIconFromResourceEx")
 	procGetSystemMetrics         = user32.NewProc("GetSystemMetrics")
+	procFindWindow               = user32.NewProc("FindWindowW")
+	procIsIconic                 = user32.NewProc("IsIconic")
+	procShowWindow               = user32.NewProc("ShowWindow")
 	procShellNotifyIcon          = shell32.NewProc("Shell_NotifyIconW")
 	procGetModuleHandle          = kernel32.NewProc("GetModuleHandleW")
 	procRegCreateKeyEx           = advapi32.NewProc("RegCreateKeyExW")
@@ -270,7 +273,7 @@ func trayWindowProc(hwnd, message, wParam, lParam uintptr) uintptr {
 		switch {
 		case message == wmTray:
 			switch lParam & 0xffff {
-			case wmLButtonUp, wmLButtonDblClk, ninBalloonClick:
+			case wmLButtonUp, ninBalloonClick: // a double-click is two of these; onOpen copes
 				go t.onOpen()
 			case wmRButtonUp:
 				t.showMenu()
@@ -308,7 +311,7 @@ func startTray(status string, onOpen, onSync, onQuit func()) (trayIcon, error) {
 			class.Size = uint32(unsafe.Sizeof(class))
 			procRegisterClassEx.Call(uintptr(unsafe.Pointer(&class)))
 		})
-		title, _ := syscall.UTF16PtrFromString("SyncForever")
+		title, _ := syscall.UTF16PtrFromString("SyncForever tray") // not the app window's title
 		hwnd, _, err := procCreateWindowEx.Call(0, uintptr(unsafe.Pointer(className)), uintptr(unsafe.Pointer(title)),
 			0, 0, 0, 0, 0, 0, 0, instance, 0)
 		if hwnd == 0 {
@@ -423,4 +426,21 @@ func startupEntry() string {
 func screenHeight() int {
 	height, _, _ := procGetSystemMetrics.Call(62) // SM_CYMAXIMIZED
 	return int(height)
+}
+
+// focusWindow brings SyncForever's window to the front if it is open, and says whether it was.
+// The window is a browser app window (Edge, Chrome and Brave share one window class) whose
+// title is the page's title.
+func focusWindow() bool {
+	class, _ := syscall.UTF16PtrFromString("Chrome_WidgetWin_1")
+	title, _ := syscall.UTF16PtrFromString("SyncForever")
+	hwnd, _, _ := procFindWindow.Call(uintptr(unsafe.Pointer(class)), uintptr(unsafe.Pointer(title)))
+	if hwnd == 0 {
+		return false
+	}
+	if minimized, _, _ := procIsIconic.Call(hwnd); minimized != 0 {
+		procShowWindow.Call(hwnd, 9) // SW_RESTORE
+	}
+	procSetForegroundWindow.Call(hwnd)
+	return true
 }

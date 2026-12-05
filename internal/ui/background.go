@@ -103,13 +103,20 @@ func (s *Server) showTray() {
 	s.mu.Unlock()
 }
 
+// openWindow shows SyncForever's window: the one already open if there is one, else a new one.
+// Clicks in quick succession (a double-click, or impatience while it loads) open only one.
 func (s *Server) openWindow() {
 	s.mu.Lock()
 	address := s.address
-	s.mu.Unlock()
-	if address != "" {
-		OpenWindow(address)
+	tooSoon := time.Since(s.lastOpened) < 4*time.Second
+	if !tooSoon {
+		s.lastOpened = time.Now()
 	}
+	s.mu.Unlock()
+	if focusWindow() || tooSoon || address == "" {
+		return
+	}
+	OpenWindow(address)
 }
 
 // trayStatus is a few words about how things stand, for the icon.

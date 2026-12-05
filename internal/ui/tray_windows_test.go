@@ -66,3 +66,9 @@ func TestTrayIcon(t *testing.T) {
 	tray.Notify("SyncForever test", "This is only a test.", false)
 	tray.Close()
 }
+
+func TestFocusWithoutAWindow(t *testing.T) {
+	if focusWindow() {
+		t.Skip("a SyncForever window happens to be open on this PC")
+	}
+}
