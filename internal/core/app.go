@@ -122,6 +122,10 @@ type Config struct {
 	WtfDir    string  `json:"wtf_dir,omitempty"`
 	AddonsDir string  `json:"addons_dir,omitempty"`
 	WebDAV    *WebDAV `json:"webdav,omitempty"`
+	// Account is the WoW account (its folder in WTF\Account) of the person using SyncForever
+	// on a PC several people play on. Only that account's settings are synced then. Empty means
+	// the whole settings folder.
+	Account string `json:"account,omitempty"`
 }
 
 // LoadConfig returns this PC's setup, or nil if there is none yet.

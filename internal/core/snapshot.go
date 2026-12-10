@@ -40,7 +40,82 @@ func (s *Session) AddonsDir() string {
 	return filepath.Join(s.Cfg.WowDir, "Interface", "AddOns")
 }
 
+// ---------------------------------------------------------------- only my account
+//
+// On a PC several people play on, each person can sync only their own WoW account's settings
+// (WTF/Account/<name>). Everything the people on the PC share is then left alone: graphics and
+// sound (Config.wtf), the installed addons, and every other account's folder.
+
+// OnlyMine says whether this PC syncs only one WoW account.
+func (s *Session) OnlyMine() bool { return s.Cfg.Account != "" }
+
+// eff is the options as they apply on this PC: with only one account synced, the parts shared
+// by everyone on the PC are off whatever the other PCs use.
+func (s *Session) eff(opt Options) Options {
+	if s.OnlyMine() {
+		opt.Graphics, opt.Sound, opt.AddonFiles = false, false, false
+	}
+	return opt
+}
+
+// SharedPart says whether a part is shared by everyone on a PC, so it isn't synced when only
+// one account is.
+func SharedPart(name string) bool {
+	return name == "graphics" || name == "sound" || name == "addon-files"
+}
+
+func accountPrefix(account string) string { return "wtf/account/" + strings.ToLower(account) + "/" }
+
+// inAccount says whether a file (by its name in a backup) is in an account's folder.
+func inAccount(arc, account string) bool {
+	return strings.HasPrefix(strings.ToLower(arc), accountPrefix(account))
+}
+
+// inScope says whether a file is one this PC syncs.
+func (s *Session) inScope(arc string) bool { return !s.OnlyMine() || inAccount(arc, s.Cfg.Account) }
+
+// AccountsIn lists the WoW accounts that have settings in a WTF folder, the one played most
+// recently first.
+func AccountsIn(wtf string) []string {
+	entries, err := os.ReadDir(filepath.Join(wtf, "Account"))
+	if err != nil {
+		return nil
+	}
+	type acc struct {
+		name string
+		when time.Time
+	}
+	var list []acc
+	for _, e := range entries {
+		if !e.IsDir() || strings.EqualFold(e.Name(), "SavedVariables") {
+			continue
+		}
+		when := time.Time{}
+		filepath.WalkDir(filepath.Join(wtf, "Account", e.Name()), func(_ string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if info, err := d.Info(); err == nil && info.ModTime().After(when) {
+					when = info.ModTime()
+				}
+			}
+			return nil
+		})
+		list = append(list, acc{e.Name(), when})
+	}
+	sort.Slice(list, func(i, j int) bool {
+		if !list[i].when.Equal(list[j].when) {
+			return list[i].when.After(list[j].when)
+		}
+		return list[i].name < list[j].name
+	})
+	out := make([]string, len(list))
+	for i, a := range list {
+		out[i] = a.name
+	}
+	return out
+}
+
 func (s *Session) roots(opt Options) []root {
+	opt = s.eff(opt)
 	list := []root{{"WTF", s.WtfDir()}}
 	if opt.AddonFiles {
 		list = append(list, root{"AddOns", s.AddonsDir()})
@@ -120,7 +195,7 @@ func (s *Session) collect(opt Options) (map[string]string, error) {
 				return err
 			}
 			arc := r.Name + "/" + filepath.ToSlash(rel)
-			if !skipped(arc, opt) {
+			if !skipped(arc, opt) && s.inScope(arc) {
 				files[arc] = path
 			}
 			return nil
@@ -235,6 +310,8 @@ type Manifest struct {
 	Opts      map[string]bool `json:"opts"`
 	// Graphics and sound settings from Config.wtf (older versions stored the whole file instead).
 	Config map[string]string `json:"config,omitempty"`
+	// Account is set when the backup holds only that WoW account's settings.
+	Account string `json:"account,omitempty"`
 }
 
 func zipsIn(folder string) []string {
@@ -337,8 +414,8 @@ func (s *Session) writeSnapshot(p *picture, folder string, opt Options) (string,
 	now := time.Now()
 	manifest, _ := json.Marshal(Manifest{PC: s.Cfg.PCName, Time: now.Unix(), Hash: p.digest,
 		MadeUTC: now.UTC().Format("2006-01-02 15:04:05 UTC"), MadeLocal: now.Format("2006-01-02 15:04:05 -0700"),
-		Game: filepath.Base(s.Cfg.WowDir), Files: len(files), Bytes: total, Roots: rootNames, Opts: opt.Map(),
-		Config: p.config})
+		Game: filepath.Base(s.Cfg.WowDir), Files: len(files), Bytes: total, Roots: rootNames, Opts: s.eff(opt).Map(),
+		Config: p.config, Account: s.Cfg.Account})
 	w, err := zw.Create(ManifestName)
 	if err != nil {
 		return fail(err)
@@ -400,7 +477,8 @@ func (s *Session) writeStatus(action, sourcePC string) {
 		"\t[\"lastPC\"] = \"%s\",\n\t[\"thisPC\"] = \"%s\",\n\t[\"snapshots\"] = %d,\n}\n",
 		time.Now().Unix(), action, SafeName(sourcePC), SafeName(s.Cfg.PCName), s.snapshotCount())
 	for _, entry := range entries {
-		if entry.IsDir() && entry.Name() != "SavedVariables" {
+		// On a PC several people play on, the note is only for the account synced.
+		if entry.IsDir() && entry.Name() != "SavedVariables" && (!s.OnlyMine() || strings.EqualFold(entry.Name(), s.Cfg.Account)) {
 			sv := filepath.Join(accountRoot, entry.Name(), "SavedVariables")
 			if os.MkdirAll(sv, 0o755) == nil {
 				os.WriteFile(filepath.Join(sv, AddonName+".lua"), []byte(body), 0o644)
@@ -540,7 +618,7 @@ func (s *Session) doRestore(snapshot string) error {
 	}
 	var chosen []*zip.File
 	for _, f := range entries {
-		if snapRoots[strings.SplitN(f.Name, "/", 2)[0]] && !skipped(f.Name, s.Opt) {
+		if snapRoots[strings.SplitN(f.Name, "/", 2)[0]] && !skipped(f.Name, s.Opt) && s.inScope(f.Name) {
 			chosen = append(chosen, f)
 		}
 	}
@@ -550,7 +628,7 @@ func (s *Session) doRestore(snapshot string) error {
 		return errf("The backup %s is damaged or still downloading. Try again shortly.", base)
 	}
 	applyKinds := map[string]bool{}
-	for kind, on := range configKinds(s.Opt) {
+	for kind, on := range configKinds(s.eff(s.Opt)) {
 		if !on || !configMadeWith[kind] {
 			continue
 		}
@@ -562,6 +640,14 @@ func (s *Session) doRestore(snapshot string) error {
 		}
 	}
 	if len(chosen) == 0 && len(applyKinds) == 0 {
+		if s.OnlyMine() && manifest.Account != "" && !strings.EqualFold(manifest.Account, s.Cfg.Account) {
+			return errf("The backup %s holds the WoW account %s, but this PC syncs only %s. Nothing was restored. "+
+				"Check which account is yours in Settings.", base, manifest.Account, s.Cfg.Account)
+		}
+		if s.OnlyMine() {
+			return errf("The backup %s has no settings of the WoW account %s in it. Nothing was restored. "+
+				"Check which account is yours in Settings.", base, s.Cfg.Account)
+		}
 		return errf("The backup %s has no settings in it; not restoring it.", base)
 	}
 	mine := filepath.Base(s.Cfg.WowDir)
@@ -665,6 +751,9 @@ func (s *Session) doRestore(snapshot string) error {
 	for _, arc := range sortedKeys(current) {
 		if !madeWith[Category(arc)] {
 			continue // the backup was made without this kind of file; leave this PC's alone
+		}
+		if manifest.Account != "" && !inAccount(arc, manifest.Account) {
+			continue // the backup holds only one account's settings; leave everything else alone
 		}
 		if snapRoots[strings.SplitN(arc, "/", 2)[0]] && !wanted[arc] {
 			if isReadOnly(current[arc]) || os.Remove(current[arc]) != nil {

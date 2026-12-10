@@ -368,6 +368,9 @@ func (s *Session) restoreParts(chosen string) error {
 		switch {
 		case !ok:
 			return errf("There is no part called %q. Use: %s", name, strings.Join(OptionNames, ", "))
+		case s.OnlyMine() && SharedPart(name):
+			return errf("%s is shared by everyone on this PC, so it isn't synced while SyncForever syncs only your "+
+				"WoW account (%s).", capitalize(OptionLabel[name]), s.Cfg.Account)
 		case !s.Opt.Get(name):
 			return errf("%s is switched off, so it can't be restored. Switch it on first.", capitalize(OptionLabel[name]))
 		case !inBackup[name]:
@@ -397,7 +400,7 @@ func (s *Session) restoreParts(chosen string) error {
 func (s *Session) partsHere(m *Manifest) []string {
 	out := []string{}
 	for _, name := range BackupKinds(m) {
-		if s.Opt.Get(name) {
+		if s.eff(s.Opt).Get(name) {
 			out = append(out, name)
 		}
 	}
@@ -487,6 +490,7 @@ type Status struct {
 	LocalChanged bool   `json:"local_changed"`
 	CloudChanged bool   `json:"cloud_changed"`
 	GameRunning  bool   `json:"game_running"`
+	Account      string `json:"account"` // the only WoW account synced, or "" for the whole settings folder
 }
 
 func (s *Session) Status() (Status, error) {
@@ -496,7 +500,8 @@ func (s *Session) Status() (Status, error) {
 		return Status{}, err
 	}
 	files := now.files
-	out := Status{Files: len(files), Backups: s.snapshotCount(), GameRunning: s.GameRunning(s.Cfg.WowDir)}
+	out := Status{Files: len(files), Backups: s.snapshotCount(), GameRunning: s.GameRunning(s.Cfg.WowDir),
+		Account: s.Cfg.Account}
 	for _, path := range files {
 		if info, err := os.Stat(path); err == nil {
 			out.Bytes += info.Size()
@@ -544,6 +549,11 @@ func (s *Session) PrintStatus() error {
 	s.say("Addons in   : %s", s.AddonsDir())
 	s.say("Backups in  : %s", s.StorageLabel())
 	s.say("This PC     : %s", s.Cfg.PCName)
+	if s.OnlyMine() {
+		s.say("Syncing for : the WoW account %s only (other accounts, graphics, sound and installed addons stay as they are)", s.Cfg.Account)
+	} else {
+		s.say("Syncing for : everyone on this PC (the whole settings folder)")
+	}
 	s.printOptions()
 	s.say("Settings    : %d files, %s", st.Files, HumanSize(st.Bytes))
 	if st.LatestPC != "" {
@@ -587,6 +597,9 @@ func (s *Session) PrintOptions() error {
 
 // Set changes one shared option, e.g. Set("graphics", "on") or Set("keep", "14").
 func (s *Session) Set(name, value string) error {
+	if strings.EqualFold(name, "account") {
+		return s.SetAccount(value)
+	}
 	name, value = strings.ToLower(name), strings.ToLower(value)
 	if alias, ok := optionAliases[name]; ok {
 		name = alias
@@ -624,6 +637,63 @@ func (s *Session) Set(name, value string) error {
 	}
 	if value == "off" {
 		s.say("Note: files of that kind stay as they are on each PC; they are just no longer synced.")
+	}
+	return nil
+}
+
+// CheckAccount tidies and checks the name of a WoW account to sync on its own. "" (or
+// "everyone") means the whole settings folder.
+func CheckAccount(name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || strings.EqualFold(name, "everyone") || strings.EqualFold(name, "all") {
+		return "", nil
+	}
+	if strings.ContainsAny(name, `/\:*?"<>|`) || name == "." || name == ".." || strings.EqualFold(name, "SavedVariables") ||
+		len(name) > 64 {
+		return "", errf("%q isn't a WoW account name. Use the name of your folder in WTF\\Account, for example 12345678#1.", name)
+	}
+	return name, nil
+}
+
+// SetAccount chooses whose settings this PC syncs: one WoW account's ("" for everyone's).
+// It's this PC's own choice; other PCs keep theirs.
+func (s *Session) SetAccount(name string) error {
+	name, err := CheckAccount(name)
+	if err != nil {
+		return err
+	}
+	// If this PC was in step with the backups, it still is: only what it looks at changes.
+	st := s.loadState()
+	before, err := s.look(s.Opt)
+	if err != nil {
+		return err
+	}
+	inStep := before.digest != "" && before.digest == st.LastHash
+	s.Cfg.Account = name
+	if err := writeJSON(s.ConfigFile(), s.Cfg); err != nil {
+		return err
+	}
+	if inStep {
+		after, err := s.look(s.Opt)
+		if err != nil {
+			return err
+		}
+		if err := s.saveState(after.digest, st.LastSnapshot); err != nil {
+			return err
+		}
+	}
+	if name == "" {
+		s.say("This PC now syncs everyone's settings (the whole settings folder).")
+		return nil
+	}
+	s.say("This PC now syncs only the WoW account %s.", name)
+	s.say("Other accounts' settings, graphics, sound and the installed addons are shared by everyone on this PC, so they stay as they are.")
+	found := false
+	for _, a := range AccountsIn(s.WtfDir()) {
+		found = found || strings.EqualFold(a, name)
+	}
+	if !found {
+		s.say("There are no settings of %s on this PC yet; they arrive with the next sync, or when you first log in.", name)
 	}
 	return nil
 }
@@ -795,6 +865,7 @@ type Setup struct {
 	Storage            string // "folder" or "webdav"
 	WebDAV             *WebDAV
 	WtfDir, AddonsDir  string          // empty for the standard folders
+	Account            string          // sync only this WoW account; empty for the whole settings folder
 	Keep               int             // 0 leaves it as it is
 	Switches           map[string]bool // by stored name (include_...); missing ones are left as they are
 	NoAddon            bool
@@ -819,8 +890,11 @@ func (a *App) SaveSetup(in Setup) (*Session, bool, error) {
 	if storage != "webdav" {
 		storage = "folder"
 	}
-	s := &Session{App: a, Cfg: Config{WowDir: wow, PCName: SafeName(name), Storage: storage}}
-	var err error
+	account, err := CheckAccount(in.Account)
+	if err != nil {
+		return nil, false, err
+	}
+	s := &Session{App: a, Cfg: Config{WowDir: wow, PCName: SafeName(name), Storage: storage, Account: account}}
 	if s.Cfg.WtfDir, err = a.customFolder(in.WtfDir, filepath.Join(wow, "WTF"), "WTF", "settings"); err != nil {
 		return nil, false, err
 	}
@@ -862,8 +936,24 @@ func (a *App) SaveSetup(in Setup) (*Session, bool, error) {
 	if err := s.Close(); err != nil {
 		return nil, false, err
 	}
+	// Choosing whose settings to sync changes only what this PC looks at: if it was in step with
+	// the backups, it still is.
+	var inStep bool
+	var lastSnapshot string
+	if old := a.LoadConfig(); old != nil && old.Account != s.Cfg.Account {
+		prev := &Session{App: a, Cfg: *old, Opt: s.Opt}
+		st := prev.loadState()
+		if p, err := prev.look(s.Opt); err == nil && p.digest != "" && p.digest == st.LastHash {
+			inStep, lastSnapshot = true, st.LastSnapshot
+		}
+	}
 	if err := writeJSON(a.ConfigFile(), s.Cfg); err != nil { // written owner-only: it may hold the NAS password
 		return nil, false, err
+	}
+	if inStep {
+		if p, err := s.look(s.Opt); err == nil {
+			s.saveState(p.digest, lastSnapshot)
+		}
 	}
 	if !in.NoAddon {
 		if err := a.InstallAddon(s.AddonsDir()); err != nil {

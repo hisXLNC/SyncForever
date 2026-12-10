@@ -66,7 +66,7 @@ func (s *Session) configFile() string { return filepath.Join(s.WtfDir(), "Config
 
 // configValues returns this PC's settings of the kinds switched on in opt.
 func (s *Session) configValues(opt Options) (map[string]string, error) {
-	kinds := configKinds(opt)
+	kinds := configKinds(s.eff(opt))
 	if !kinds["graphics"] && !kinds["sound"] {
 		return map[string]string{}, nil
 	}

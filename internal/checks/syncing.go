@@ -490,7 +490,15 @@ func All() []Check {
 	running, detect, content := "While the game runs", "Detecting the game", "What is backed up"
 	restore, place, bad := "Restoring", "Restoring to the right place", "Damaged or hostile backups"
 	syncing, choice, custom, nas := "Syncing between PCs", "Choosing what to sync", "Folders in other places", "NAS"
+	shared := "A PC several people play on"
 	return []Check{
+		{shared, "only my account's settings are brought in", onlyMyAccountIsBroughtIn},
+		{shared, "other people playing makes no backup", otherPeoplePlayingMakesNoBackup},
+		{shared, "my playing backs up only my account, and home keeps the rest", myPlayingBacksUpOnlyMyAccount},
+		{shared, "choosing the account keeps the PC in step", choosingTheAccountKeepsThePCInStep},
+		{shared, "a backup of another account restores nothing", aWrongAccountRestoresNothing},
+		{shared, "restoring some parts leaves the shared ones alone", restoringSomePartsOnASharedPC},
+		{shared, "accounts are listed, the one played last first", accountsAreListedNewestFirst},
 		{running, "every command refuses while the game runs", everyCommandRefusesWhileGameRuns},
 		{running, "refuses when it cannot tell whether the game runs", refusesWhenItCannotTell},
 		{running, "there is no override", thereIsNoOverride},

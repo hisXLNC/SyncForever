@@ -108,6 +108,7 @@ Everything in the window is also available from a terminal. On Windows, download
 | `status` | Show whether anything is waiting to be synced. |
 | `options` | Show the sync options. |
 | `set addon-settings off` | Choose what to sync (see below). |
+| `set account 12345678#1` | On a PC several people play on, sync only your WoW account (see below). `set account everyone` goes back to the whole settings folder. |
 | `undo` | Put back this PC's settings from before the last restore. |
 | `watch` | The game is already running: back up when it closes. |
 | `selftest` | Check that SyncForever works on this PC, without touching the game. |
@@ -138,6 +139,21 @@ You choose what follows you from PC to PC. In the window the choices are under "
 - Switching a choice off deletes nothing. Files of that kind stay as they are on each PC and are no longer synced.
 - The `.bak` copies the game keeps of every settings file are never synced.
 - Graphics and sound share one file, `Config.wtf`, so SyncForever copies its lines one by one rather than the whole file. Your account name, realm list and hardware choices (which monitor, graphics card and speakers to use) always stay as each PC has them.
+
+## A PC several people play on
+
+If others play WoW on the same PC, SyncForever can sync only your settings. In **Settings**, under "Whose settings to sync", choose **Only my WoW account** and pick your account from the list. The one marked "played last" is the account that logged in most recently, so if you're not sure which is yours, log in to the game, log out, and pick that one.
+
+From then on, only your account's folder (`WTF\Account\<your account>`) is backed up and brought in. That holds your keybinds, macros, interface layout, chat settings and every addon's settings for your characters.
+
+- Other people's accounts on the PC are never touched, and their playing never makes a backup.
+- Graphics, sound and installed addons are shared by everyone on the PC, so they are left alone. Their switches under "What to sync" are greyed out on this PC.
+- Auto sync works as usual: your settings are brought in before you play and backed up when you quit.
+- The choice is per PC. Your own PCs can keep syncing everything while a shared one syncs only your account, all from the same backups.
+- There is no separate login. Your cloud drive or NAS sign-in decides whose backups these are, and the account you pick decides which settings on the PC are yours.
+- SyncForever's own settings belong to the Windows user. If everyone has their own Windows login, each person can set it up for their own account. If everyone shares one Windows login, SyncForever on it syncs one WoW account, so pick yours.
+
+From a terminal: `set account 12345678#1`, or `setup --account 12345678#1` when setting up.
 
 ## Non-standard folders
 

@@ -384,6 +384,15 @@ footer{font-size:12px}
   </details>
   <label class="f" for="pcName">Name for this PC</label>
   <input type="text" id="pcName" maxlength="40">
+  <label class="f">Whose settings to sync</label>
+  <label class="radio"><input type="radio" name="who" value="everyone"><span><b>Everyone's on this PC</b><span class="hint">The whole settings folder. For a PC only you play on</span></span></label>
+  <label class="radio"><input type="radio" name="who" value="mine"><span><b>Only my WoW account</b><span class="hint">For a PC several people play on. Only your account's settings are backed up and brought in. Other people's settings, and the graphics, sound and installed addons everyone shares, are left alone</span></span></label>
+  <div id="accountBox">
+    <label class="f" for="account">Your WoW account</label>
+    <input type="text" id="account" spellcheck="false" maxlength="64" placeholder="Its folder name in WTF\Account, for example 12345678#1">
+    <span class="hint" id="accountHint"></span>
+    <div class="chips" id="foundAccounts"></div>
+  </div>
   <label class="f">Where to keep backups</label>
   <label class="radio"><input type="radio" name="storage" value="folder"><span><b>A folder</b><span class="hint">A cloud drive folder (OneDrive, Google Drive, Dropbox, Synology Drive) or a network share</span></span></label>
   <div id="folderBox">
@@ -511,7 +520,7 @@ function render() {
   if (showStats) {
     $("statWhen").textContent = st.latest_pc ? st.latest_when : "None yet";
     $("statFrom").textContent = st.latest_pc ? st.latest_age + ", from " + st.latest_pc : "Sync to make the first one";
-    $("statPC").textContent = st.pc_name;
+    $("statPC").textContent = st.account ? st.pc_name + ", only " + st.account : st.pc_name;
     $("statFiles").textContent = st.files + " files, " + st.size;
     $("statKept").textContent = String(st.backups);
     $("statKeep").textContent = "keeping the newest " + st.keep;
@@ -528,9 +537,12 @@ function render() {
   $("sync").disabled = $("restore").disabled = !ready || s.game;
   $("refresh").disabled = !ready; $("selftest").disabled = s.busy; $("openSettings").disabled = s.busy;
   $("openBackups").disabled = $("openGame").disabled = !s.configured;
+  const shared = {graphics: true, sound: true, "addon-files": true};
   for (const box of document.querySelectorAll("[data-opt]")) {
-    box.disabled = !ready || !st;
-    if (st && !box.matches(":active")) box.checked = !!st.switches[box.dataset.opt];
+    const leftAlone = !!(st && st.account && shared[box.dataset.opt]);
+    box.disabled = !ready || !st || leftAlone;
+    box.closest(".opt").title = leftAlone ? "Shared by everyone on this PC, so it stays as it is while only your account is synced" : (box.closest(".opt").dataset.title || "");
+    if (st && !box.matches(":active")) box.checked = !leftAlone && !!st.switches[box.dataset.opt];
   }
   $("keep").disabled = $("keepUp").disabled = $("keepDown").disabled = !ready || !st;
   if (st && document.activeElement !== $("keep") && !keepTimer) $("keep").value = st.keep;
@@ -564,6 +576,7 @@ $("play").onclick = () => act($("play").dataset.action);
 $("sync").onclick = () => act("sync");
 $("refresh").onclick = () => act("refresh");
 $("selftest").onclick = () => act("selftest");
+for (const o of document.querySelectorAll(".opt")) o.dataset.title = o.title;
 for (const box of document.querySelectorAll("[data-opt]"))
   box.onchange = () => act("set", {option: box.dataset.opt, value: box.checked ? "on" : "off"});
 // Activity log: one line per message, with the time it arrived.
@@ -723,6 +736,8 @@ $("restoreGo").onclick = () => {
 // ---- settings
 let pinned = "", settings = null;
 function storageChoice() { return document.querySelector("input[name=storage]:checked").value; }
+function whoChoice() { return document.querySelector("input[name=who]:checked").value; }
+function showWho() { $("accountBox").style.display = whoChoice() === "mine" ? "" : "none"; }
 function showStorage() { $("folderBox").style.display = storageChoice() === "folder" ? "" : "none"; $("davBox").style.display = storageChoice() === "webdav" ? "" : "none"; }
 function chips(id, list, target) {
   $(id).replaceChildren(...(list || []).map(path => el("button", {className: "chip", textContent: path, title: "Use this folder", onclick: () => $(target).value = path})));
@@ -738,8 +753,15 @@ async function openSettings() {
   document.querySelector("input[name=storage][value=" + (s.storage === "webdav" ? "webdav" : "folder") + "]").checked = true;
   $("trustState").textContent = s.trusted ? "This NAS's certificate is trusted." : "Only needed if the NAS has a self-signed certificate.";
   chips("foundWow", s.found_wow, "wow"); chips("foundCloud", s.found_cloud, "cloud");
+  document.querySelector("input[name=who][value=" + (s.account ? "mine" : "everyone") + "]").checked = true;
+  $("account").value = s.account || "";
+  $("foundAccounts").replaceChildren(...(s.accounts || []).map((name, i) => el("button", {className: "chip", textContent: name + (i === 0 ? " (played last)" : ""),
+    title: "This is my account", onclick: () => $("account").value = name})));
+  $("accountHint").textContent = (s.accounts || []).length
+    ? "The accounts with settings on this PC are below, the one played last first. Not sure which is yours? Log in, then log out, and pick the one marked played last."
+    : "No account has settings on this PC yet. Type yours, or log in to the game once and come back.";
   $("settingsCancel").style.display = s.configured ? "" : "none";
-  showStorage(); show("settings", true);
+  showStorage(); showWho(); show("settings", true);
 }
 $("openSettings").onclick = openSettings;
 $("locate").onclick = async () => {
@@ -760,11 +782,15 @@ $("locate").onclick = async () => {
   $("locate").disabled = false;
 };
 for (const radio of document.querySelectorAll("input[name=storage]")) radio.onchange = showStorage;
+for (const radio of document.querySelectorAll("input[name=who]")) radio.onchange = showWho;
 $("settingsCancel").onclick = () => show("settings", false);
 $("settingsSave").onclick = async () => {
-  $("settingsError").textContent = ""; $("settingsSave").disabled = true;
+  $("settingsError").textContent = "";
+  const account = whoChoice() === "mine" ? $("account").value.trim() : "";
+  if (whoChoice() === "mine" && !account) { $("settingsError").textContent = "Choose which WoW account is yours."; return; }
+  $("settingsSave").disabled = true;
   try {
-    await api("/api/settings", {wow: $("wow").value, wtf_dir: $("wtfDir").value, addons_dir: $("addonsDir").value, pc_name: $("pcName").value,
+    await api("/api/settings", {account, wow: $("wow").value, wtf_dir: $("wtfDir").value, addons_dir: $("addonsDir").value, pc_name: $("pcName").value,
       storage: storageChoice(), cloud: $("cloud").value, url: $("url").value, user: $("user").value, password: $("password").value, pinned_cert: pinned});
     show("settings", false); poll();
   } catch (err) { $("settingsError").textContent = err.message; }

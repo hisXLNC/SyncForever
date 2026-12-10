@@ -53,6 +53,7 @@ type statusJSON struct {
 	Keep         int             `json:"keep"`
 	StorageIsDir bool            `json:"storage_is_folder"`
 	Switches     map[string]bool `json:"switches"`
+	Account      string          `json:"account"` // the only WoW account synced, or "" for everyone's
 }
 
 // Server runs the window.
@@ -182,7 +183,7 @@ func (s *Server) refreshStatus() {
 					LatestPC: st.LatestPC, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
 					Storage: session.StorageLabel(), PCName: session.Cfg.PCName, WtfDir: session.WtfDir(),
 					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Switches: map[string]bool{},
-					StorageIsDir: session.Cfg.Storage != "webdav"}
+					StorageIsDir: session.Cfg.Storage != "webdav", Account: st.Account}
 				for _, name := range core.OptionNames {
 					out.Switches[name] = session.Opt.Get(name)
 				}
@@ -459,6 +460,8 @@ type settingsJSON struct {
 	FoundWow    []string `json:"found_wow"`
 	FoundCloud  []string `json:"found_cloud"`
 	Configured  bool     `json:"configured"`
+	Account     string   `json:"account"`  // sync only this WoW account; "" for everyone's
+	Accounts    []string `json:"accounts"` // the accounts with settings in the game folder, newest first
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
@@ -470,6 +473,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		if old != nil {
 			out.Configured = true
 			out.Wow, out.WtfDir, out.AddonsDir, out.PCName, out.Storage = old.WowDir, old.WtfDir, old.AddonsDir, old.PCName, old.Storage
+			out.Account = old.Account
 			if old.Storage == "webdav" && old.WebDAV != nil {
 				out.URL, out.User, out.HasPassword = old.WebDAV.URL, old.WebDAV.User, old.WebDAV.Password != ""
 				out.Trusted = old.WebDAV.PinnedCert != ""
@@ -483,6 +487,14 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 			if len(out.FoundCloud) > 0 {
 				out.Cloud = out.FoundCloud[0]
 			}
+		}
+		wtf := out.WtfDir
+		if wtf == "" && out.Wow != "" {
+			wtf = filepath.Join(out.Wow, "WTF")
+		}
+		out.Accounts = core.AccountsIn(wtf)
+		if out.Accounts == nil {
+			out.Accounts = []string{}
 		}
 		s.reply(w, out)
 		return
@@ -501,7 +513,7 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	s.busy, s.busyLabel = true, "Saving settings..."
 	s.mu.Unlock()
 	setup := core.Setup{Wow: in.Wow, Cloud: in.Cloud, PCName: in.PCName, Storage: in.Storage,
-		WtfDir: in.WtfDir, AddonsDir: in.AddonsDir}
+		WtfDir: in.WtfDir, AddonsDir: in.AddonsDir, Account: in.Account}
 	if in.Storage == "webdav" {
 		dav := &core.WebDAV{URL: in.URL, User: in.User, Password: in.Password, PinnedCert: in.PinnedCert}
 		if old != nil && old.WebDAV != nil && strings.TrimRight(strings.TrimSpace(in.URL), "/") == old.WebDAV.URL {

@@ -82,7 +82,7 @@ func (s *Session) CompareWith(snapshot string) (map[string]*PartDiff, error) {
 	}
 	inBackup := map[string]bool{}
 	for _, f := range entries {
-		if skipped(f.Name, s.Opt) {
+		if skipped(f.Name, s.Opt) || !s.inScope(f.Name) {
 			continue
 		}
 		inBackup[f.Name] = true
@@ -97,7 +97,7 @@ func (s *Session) CompareWith(snapshot string) (map[string]*PartDiff, error) {
 		}
 	}
 	for arc := range current {
-		if !inBackup[arc] {
+		if !inBackup[arc] && (manifest.Account == "" || inAccount(arc, manifest.Account)) {
 			note(arc) // a restore would remove it
 		}
 	}

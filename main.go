@@ -37,6 +37,7 @@ Start it without a command to open the window. Commands:
   status     show whether anything is waiting to be synced
   options    show what is synced
   set        choose what to sync:  set addon-settings|game-settings|graphics|sound|addon-files on|off
+             on a PC several people play on:  set account <your WoW account>  (or: set account everyone)
   keep       how many backups to keep:  keep 14
   setup      set up this PC from the terminal (setup --help lists the choices)
   selftest   check that SyncForever works on this PC, without touching the game
@@ -122,6 +123,7 @@ func setup(app *core.App, args []string) error {
 	gameSettings := fs.String("game-settings", "", "on|off: sync keybinds, macros and interface options (on by default)")
 	wtfDir := fs.String("wtf-dir", "", "settings folder, if it is not WTF inside the game folder")
 	addonsDir := fs.String("addons-dir", "", "addons folder, if it is not Interface/AddOns inside the game folder")
+	account := fs.String("account", "", "sync only this WoW account (its folder in WTF/Account), for a PC several people play on; 'everyone' for the whole settings folder")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return nil
@@ -133,7 +135,7 @@ func setup(app *core.App, args []string) error {
 
 	old := app.LoadConfig()
 	in := core.Setup{Wow: *wow, Cloud: *cloud, PCName: *name, Storage: "folder", NoAddon: *noAddon, Keep: *keep,
-		WtfDir: *wtfDir, AddonsDir: *addonsDir, Switches: map[string]bool{}}
+		WtfDir: *wtfDir, AddonsDir: *addonsDir, Account: *account, Switches: map[string]bool{}}
 	for key, value := range map[string]string{"include_graphics": *graphics, "include_sound": *sound, "include_addons": *addons,
 		"include_addon_settings": *addonSettings, "include_game_settings": *gameSettings} {
 		flagValue, err := onOff(value)
@@ -154,6 +156,9 @@ func setup(app *core.App, args []string) error {
 		}
 		if !given["addons-dir"] {
 			in.AddonsDir = old.AddonsDir
+		}
+		if !given["account"] {
+			in.Account = old.Account
 		}
 		if old.WebDAV != nil {
 			dav = *old.WebDAV
@@ -323,7 +328,8 @@ func run(args []string) error {
 	switch command {
 	case "set":
 		if len(rest) != 2 {
-			return &core.SyncError{Msg: "Use:  set <" + strings.Join(core.OptionNames, " | ") + "> on|off   or   set keep <number>"}
+			return &core.SyncError{Msg: "Use:  set <" + strings.Join(core.OptionNames, " | ") + "> on|off   or   set keep <number>" +
+				"   or   set account <your WoW account>|everyone"}
 		}
 		a.Option, a.Value = rest[0], rest[1]
 	case "keep":
