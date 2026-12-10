@@ -106,6 +106,53 @@ func onOff(value string) (*bool, error) {
 	return nil, &core.SyncError{Msg: "Use on or off."}
 }
 
+// alsoPlace turns the setup flags for a second backup place into a choice; nil leaves it as it is.
+func alsoPlace(old *core.Config, folder, address, user, password string, trust bool, keep int, off bool) (*core.Place, error) {
+	if off {
+		return &core.Place{Storage: "none"}, nil
+	}
+	var prev *core.Place
+	if old != nil {
+		prev = old.Extra
+	}
+	if folder == "" && address == "" {
+		if prev == nil || keep == 0 {
+			return nil, nil
+		}
+		p := *prev
+		p.Keep = keep
+		return &p, nil
+	}
+	if keep == 0 && prev != nil {
+		keep = prev.Keep
+	}
+	if folder != "" {
+		return &core.Place{Storage: "folder", Dir: folder, Keep: keep}, nil
+	}
+	dav := core.WebDAV{URL: address, User: user, Password: password}
+	if prev != nil && prev.WebDAV != nil && strings.TrimRight(address, "/") == prev.WebDAV.URL {
+		if dav.User == "" {
+			dav.User = prev.WebDAV.User
+		}
+		if dav.Password == "" && dav.User == prev.WebDAV.User {
+			dav.Password = prev.WebDAV.Password
+		}
+		dav.PinnedCert = prev.WebDAV.PinnedCert
+	}
+	if dav.Password == "" {
+		dav.Password = os.Getenv("SYNCFOREVER_ALSO_WEBDAV_PASSWORD")
+	}
+	if trust {
+		pem, fingerprint, err := core.FetchCertificate(dav.URL)
+		if err != nil {
+			return nil, err
+		}
+		dav.PinnedCert = pem
+		fmt.Println("Trusting the second NAS's certificate with SHA-256 fingerprint:\n  " + fingerprint)
+	}
+	return &core.Place{Storage: "webdav", WebDAV: &dav, Keep: keep}, nil
+}
+
 func setup(app *core.App, args []string) error {
 	fs := flag.NewFlagSet("setup", flag.ContinueOnError)
 	wow := fs.String("wow", "", "game folder (the one that holds WTF and Interface)")
@@ -114,6 +161,13 @@ func setup(app *core.App, args []string) error {
 	davUser := fs.String("webdav-user", "", "NAS user name")
 	davPassword := fs.String("webdav-password", "", "NAS password (or set SYNCFOREVER_WEBDAV_PASSWORD)")
 	trust := fs.Bool("webdav-trust", false, "trust the certificate the NAS presents now (for self-signed certificates)")
+	alsoFolder := fs.String("also-folder", "", "also copy this PC's backups to this folder, e.g. another cloud drive")
+	alsoURL := fs.String("also-webdav-url", "", "also copy this PC's backups to this NAS")
+	alsoUser := fs.String("also-webdav-user", "", "user name for that NAS")
+	alsoPassword := fs.String("also-webdav-password", "", "password for that NAS (or set SYNCFOREVER_ALSO_WEBDAV_PASSWORD)")
+	alsoTrust := fs.Bool("also-webdav-trust", false, "trust the certificate that NAS presents now (for self-signed certificates)")
+	alsoKeep := fs.Int("also-keep", 0, "how many of this PC's backups to keep in that second place (default 7)")
+	alsoOff := fs.Bool("also-off", false, "stop copying backups to a second place")
 	name := fs.String("name", "", "name for this PC")
 	auto := fs.Bool("auto", false, "find the game folder and a cloud drive folder automatically instead of asking")
 	noAddon := fs.Bool("no-addon", false, "don't install the in-game addon")
@@ -197,6 +251,11 @@ func setup(app *core.App, args []string) error {
 			in.Wow = prompt(`Game folder (the one that holds WTF and Interface, e.g. ...\World of Warcraft\_forever_)`, in.Wow)
 		}
 	}
+	if extra, err := alsoPlace(old, *alsoFolder, *alsoURL, *alsoUser, *alsoPassword, *alsoTrust, *alsoKeep, *alsoOff); err != nil {
+		return err
+	} else {
+		in.Extra = extra
+	}
 	if *davURL != "" {
 		in.Storage = "webdav"
 	} else if *cloud != "" {
@@ -257,6 +316,9 @@ func setup(app *core.App, args []string) error {
 	fmt.Println()
 	session.PrintOptions()
 	fmt.Printf("\nSaved settings -> %s\nBackups are stored in %s\n", app.ConfigFile(), session.StorageLabel())
+	if label := session.ExtraLabel(); label != "" {
+		fmt.Printf("This PC also copies its backups to %s (keeping its newest %d there)\n", label, session.Cfg.Extra.Keep)
+	}
 	if count := session.SnapshotCount(); count > 0 {
 		fmt.Printf("\nFound %d existing backup(s). Run 'sync' to bring them onto this PC.\n", count)
 	} else {

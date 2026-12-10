@@ -493,6 +493,7 @@ func All() []Check {
 	shared := "A PC several people play on"
 	mainPC := "A main PC"
 	copies := "Copies kept on the PC"
+	second := "A second place for backups"
 	return []Check{
 		{shared, "only my account's settings are brought in", onlyMyAccountIsBroughtIn},
 		{shared, "other people playing makes no backup", otherPeoplePlayingMakesNoBackup},
@@ -514,6 +515,11 @@ func All() []Check {
 		{copies, "the cloud and the PC each keep their own number of backups", theCloudAndThePCKeepTheirOwnNumber},
 		{copies, "fewer copies on the PC removes the oldest", fewerCopiesOnThePCRemovesTheOldest},
 		{copies, "saving Settings keeps the number on the PC", savingSettingsKeepsTheNumberOnThePC},
+		{second, "backups also go to a second folder, which can become the main place", backupsAlsoGoToASecondFolder},
+		{second, "other PCs' backups in the second place are never removed", theSecondPlaceKeepsOtherPCsBackups},
+		{second, "a second place that was away catches up", aSecondPlaceThatIsAwayCatchesUp},
+		{second, "backups also go to a NAS", backupsAlsoGoToANAS},
+		{second, "the second place is checked, kept and removable", aSecondPlaceIsCheckedAndKept},
 		{running, "every command refuses while the game runs", everyCommandRefusesWhileGameRuns},
 		{running, "refuses when it cannot tell whether the game runs", refusesWhenItCannotTell},
 		{running, "there is no override", thereIsNoOverride},

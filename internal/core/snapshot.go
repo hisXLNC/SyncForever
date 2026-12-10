@@ -638,6 +638,7 @@ func (s *Session) doBackup(p *picture) error {
 		return err
 	}
 	s.keepLocalCopy(target)
+	s.copyToExtra(target)
 	s.writeStatus("backup", s.Cfg.PCName)
 	info, _ := os.Stat(target)
 	where := ""

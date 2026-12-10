@@ -43,6 +43,7 @@ type statusJSON struct {
 	Backups      int             `json:"backups"`
 	LocalCopies  int             `json:"local_copies"` // this PC's own copies of its backups
 	LocalKeep    int             `json:"local_keep"`
+	Extra        string          `json:"extra"` // where this PC also copies its backups, or ""
 	LatestPC     string          `json:"latest_pc"`
 	LatestWhen   string          `json:"latest_when"`
 	LatestAge    string          `json:"latest_age"`
@@ -185,7 +186,7 @@ func (s *Server) refreshStatus() {
 			var st core.Status
 			if st, err = session.Status(); err == nil {
 				out = &statusJSON{Files: st.Files, Size: core.HumanSize(st.Bytes), Backups: st.Backups,
-					LatestPC: st.LatestPC, LocalCopies: st.LocalCopies, LocalKeep: st.LocalKeep, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
+					LatestPC: st.LatestPC, LocalCopies: st.LocalCopies, LocalKeep: st.LocalKeep, Extra: st.Extra, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
 					Storage: session.StorageLabel(), PCName: session.Cfg.PCName, WtfDir: session.WtfDir(),
 					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Switches: map[string]bool{},
 					StorageIsDir: session.Cfg.Storage != "webdav", Account: st.Account,
@@ -468,18 +469,39 @@ type settingsJSON struct {
 	Configured  bool     `json:"configured"`
 	Account     string   `json:"account"`  // sync only this WoW account; "" for everyone's
 	Accounts    []string `json:"accounts"` // the accounts with settings in the game folder, newest first
+
+	// A second place this PC also copies its backups to: "none", "folder" or "webdav".
+	Extra            string `json:"extra"`
+	ExtraDir         string `json:"extra_dir"`
+	ExtraURL         string `json:"extra_url"`
+	ExtraUser        string `json:"extra_user"`
+	ExtraPassword    string `json:"extra_password"`
+	ExtraHasPassword bool   `json:"extra_has_password"`
+	ExtraPinnedCert  string `json:"extra_pinned_cert"`
+	ExtraTrusted     bool   `json:"extra_trusted"`
+	ExtraKeep        int    `json:"extra_keep"`
 }
 
 func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 	old := s.App.LoadConfig()
 	if r.Method == http.MethodGet {
-		out := settingsJSON{Storage: "folder", FoundWow: s.App.DetectWowDirs(), FoundCloud: s.App.DetectCloudDirs()}
+		out := settingsJSON{Storage: "folder", FoundWow: s.App.DetectWowDirs(), FoundCloud: s.App.DetectCloudDirs(),
+			Extra: "none", ExtraKeep: core.DefaultKeep}
 		out.PCName, _ = os.Hostname()
 		out.PCName = core.SafeName(out.PCName)
 		if old != nil {
 			out.Configured = true
 			out.Wow, out.WtfDir, out.AddonsDir, out.PCName, out.Storage = old.WowDir, old.WtfDir, old.AddonsDir, old.PCName, old.Storage
 			out.Account = old.Account
+			if p := old.Extra; p != nil {
+				out.Extra, out.ExtraKeep = p.Storage, p.Keep
+				if p.Storage == "webdav" && p.WebDAV != nil {
+					out.ExtraURL, out.ExtraUser, out.ExtraHasPassword = p.WebDAV.URL, p.WebDAV.User, p.WebDAV.Password != ""
+					out.ExtraTrusted = p.WebDAV.PinnedCert != ""
+				} else {
+					out.ExtraDir = p.Dir
+				}
+			}
 			if old.Storage == "webdav" && old.WebDAV != nil {
 				out.URL, out.User, out.HasPassword = old.WebDAV.URL, old.WebDAV.User, old.WebDAV.Password != ""
 				out.Trusted = old.WebDAV.PinnedCert != ""
@@ -532,6 +554,21 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		setup.WebDAV = dav
 	}
+	if in.Extra != "" { // a page that doesn't know about a second place leaves it as it is
+		setup.Extra = &core.Place{Storage: in.Extra, Dir: in.ExtraDir, Keep: in.ExtraKeep}
+	}
+	if in.Extra == "webdav" {
+		dav := &core.WebDAV{URL: in.ExtraURL, User: in.ExtraUser, Password: in.ExtraPassword, PinnedCert: in.ExtraPinnedCert}
+		if old != nil && old.Extra != nil && old.Extra.WebDAV != nil && strings.TrimRight(strings.TrimSpace(in.ExtraURL), "/") == old.Extra.WebDAV.URL {
+			if dav.Password == "" && in.ExtraUser == old.Extra.WebDAV.User {
+				dav.Password = old.Extra.WebDAV.Password // left blank means unchanged
+			}
+			if dav.PinnedCert == "" {
+				dav.PinnedCert = old.Extra.WebDAV.PinnedCert
+			}
+		}
+		setup.Extra.WebDAV = dav
+	}
 	session, first, err := s.App.SaveSetup(setup)
 	s.mu.Lock()
 	s.busy, s.busyLabel = false, ""
@@ -541,6 +578,9 @@ func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.say("Settings saved. Backups are stored in %s", session.StorageLabel())
+	if label := session.ExtraLabel(); label != "" {
+		s.say("This PC also copies its backups to %s", label)
+	}
 	if count := session.SnapshotCount(); count > 0 {
 		s.say("Found %d existing backup(s). Press Sync now to bring them onto this PC.", count)
 	} else if first {

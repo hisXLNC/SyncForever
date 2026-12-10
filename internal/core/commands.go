@@ -609,6 +609,7 @@ type Status struct {
 	Backups      int      `json:"backups"`
 	LocalCopies  int      `json:"local_copies"` // this PC's own copies of its backups
 	LocalKeep    int      `json:"local_keep"`
+	Extra        string   `json:"extra"` // where this PC also copies its backups, or ""
 	LatestPC     string   `json:"latest_pc"`
 	LatestTime   int64    `json:"latest_time"`
 	LocalChanged bool     `json:"local_changed"`
@@ -628,7 +629,7 @@ func (s *Session) Status() (Status, error) {
 	}
 	files := now.files
 	out := Status{Files: len(files), Backups: s.snapshotCount(), GameRunning: s.GameRunning(s.Cfg.WowDir),
-		LocalCopies: len(s.LocalCopyList()), LocalKeep: s.Cfg.LocalKeep,
+		LocalCopies: len(s.LocalCopyList()), LocalKeep: s.Cfg.LocalKeep, Extra: s.ExtraLabel(),
 		Account: s.Cfg.Account, Main: s.Opt.Main, IsMain: s.IsMain(), PCs: s.KnownPCs()}
 	for _, path := range files {
 		if info, err := os.Stat(path); err == nil {
@@ -681,6 +682,9 @@ func (s *Session) PrintStatus() error {
 	s.say("Settings in : %s", s.WtfDir())
 	s.say("Addons in   : %s", s.AddonsDir())
 	s.say("Backups in  : %s", s.StorageLabel())
+	if p := s.Cfg.Extra; p != nil {
+		s.say("Also copied : %s (this PC's newest %d kept there)", p.Label(), p.Keep)
+	}
 	s.say("This PC     : %s", s.Cfg.PCName)
 	if s.OnlyMine() {
 		s.say("Syncing for : the WoW account %s only (other accounts, graphics, sound and installed addons stay as they are)", s.Cfg.Account)
@@ -1099,6 +1103,7 @@ type Setup struct {
 	Account            string          // sync only this WoW account; empty for the whole settings folder
 	Keep               int             // 0 leaves it as it is
 	LocalKeep          *int            // copies of its own backups this PC keeps on itself; nil leaves it as it is
+	Extra              *Place          // a second place to also back up to; nil leaves it as it is, Storage "none" removes it
 	Switches           map[string]bool // by stored name (include_...); missing ones are left as they are
 	NoAddon            bool
 }
@@ -1165,6 +1170,13 @@ func (a *App) SaveSetup(in Setup) (*Session, bool, error) {
 		s.Cfg.LocalKeep = *in.LocalKeep
 	} else if old := a.LoadConfig(); old != nil {
 		s.Cfg.LocalKeep = old.LocalKeep
+	}
+	if in.Extra != nil {
+		if s.Cfg.Extra, err = a.checkExtra(in.Extra, s); err != nil {
+			return nil, false, err
+		}
+	} else if old := a.LoadConfig(); old != nil {
+		s.Cfg.Extra = old.Extra
 	}
 	if old := a.LoadConfig(); old != nil && samePC(opt.Main, old.PCName) && !samePC(old.PCName, s.Cfg.PCName) {
 		opt.Main = s.Cfg.PCName // the main PC was renamed; it stays the main PC

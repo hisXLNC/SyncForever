@@ -132,6 +132,8 @@ type Config struct {
 	// LocalKeep is how many of its own backups this PC also keeps on itself, apart from the
 	// ones kept in the cloud. 0 keeps none.
 	LocalKeep int `json:"local_keep,omitempty"`
+	// Extra is a second place this PC also copies its backups to, or nil.
+	Extra *Place `json:"extra,omitempty"`
 }
 
 // LoadConfig returns this PC's setup, or nil if there is none yet.

@@ -151,6 +151,18 @@ The safety copies SyncForever makes before each restore, for Undo, are separate 
 - The `.bak` copies the game keeps of every settings file are never synced.
 - Graphics and sound share one file, `Config.wtf`, so SyncForever copies its lines one by one rather than the whole file. Your account name, realm list and hardware choices (which monitor, graphics card and speakers to use) always stay as each PC has them.
 
+## A second place for backups
+
+Each PC can also copy its backups to a second place, in case the first one is ever lost. For example, keep backups in Google Drive and also on your NAS. In **Settings**, under "Also back up to", choose **Another folder** (another cloud drive, a USB drive or a network share) or **A NAS or private cloud**, and how many backups to keep there.
+
+- Your PCs still sync through the place under "Where to keep backups". The second place only receives copies.
+- Each backup this PC makes is copied there straight away. If the second place is away (the NAS is off, the drive unplugged), the backup itself still works, and the copy is made at the next backup.
+- "Backups kept there" counts only this PC's backups. Other PCs' backups in that place are never removed, so it's safe to point at a place another PC uses as its main one.
+- The second place is laid out like the first, so if the first is ever lost, choose the second one under "Where to keep backups" and everything is there.
+- It's each PC's own choice. Set it on every PC whose backups you want copied.
+
+From a terminal: `setup --also-folder "G:\My Drive"` or `setup --also-webdav-url https://nas:5006/home/WoW --also-webdav-user wow`, with `--also-keep 3` for the number kept there and `--also-off` to stop.
+
 ## A main PC
 
 Normally the newest change wins: whichever PC you last played on shares its settings with the others. If you'd rather keep one PC as the master copy, make it the **main PC**. Under "What to sync", choose it in **Main PC** (or run `set main this` on that PC). The choice applies to all your PCs.

@@ -197,7 +197,8 @@ label.f{display:block;margin:16px 0 6px;font-weight:600;font-size:14px}
 .radio{display:flex;gap:12px;align-items:flex-start;margin-top:8px;cursor:pointer;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:var(--field)}
 .radio:has(input:checked){border-color:rgba(242,183,5,.45)}
 .radio input{margin-top:4px;accent-color:var(--gold)}
-#folderBox,#davBox{padding:2px 2px 4px 32px}
+#folderBox,#davBox,.sub{padding:2px 2px 4px 32px}
+.stepper input#extraKeep{width:56px;padding:5px 0}
 .list{border:1px solid var(--line);border-radius:12px;max-height:340px;overflow:auto;background:var(--field)}
 .item{display:flex;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);cursor:pointer;align-items:center}
 .item:last-child{border-bottom:none}
@@ -423,6 +424,30 @@ footer{font-size:12px}
       <button class="small" id="trust">Trust this NAS's certificate...</button><span class="hint" id="trustState"></span>
     </div>
   </div>
+  <label class="f">Also back up to</label>
+  <span class="hint">A second place for this PC's backups, in case the first one is ever lost. Your PCs still sync through the place above.</span>
+  <label class="radio"><input type="radio" name="extra" value="none"><span><b>Nowhere else</b></span></label>
+  <label class="radio"><input type="radio" name="extra" value="folder"><span><b>Another folder</b><span class="hint">Another cloud drive (such as Google Drive), a USB drive or a network share</span></span></label>
+  <div id="extraFolderBox" class="sub">
+    <div class="row" style="margin-top:8px"><input type="text" id="extraDir" spellcheck="false" aria-label="Folder to also back up to"><button data-browse="extraDir" data-title="Choose the folder to also back up to">Browse...</button></div>
+    <div class="chips" id="foundExtra"></div>
+  </div>
+  <label class="radio"><input type="radio" name="extra" value="webdav"><span><b>A NAS or private cloud</b><span class="hint">Over WebDAV: Synology, Nextcloud and others</span></span></label>
+  <div id="extraDavBox" class="sub">
+    <label class="f" for="extraUrl">Address, including the folder</label>
+    <input type="text" id="extraUrl" spellcheck="false" placeholder="https://mynas.example.com:5006/home/WoW">
+    <div class="row" style="margin-top:8px">
+      <input type="text" id="extraUser" placeholder="User name" autocomplete="off" aria-label="Second NAS user name">
+      <input type="password" id="extraPassword" placeholder="Password" autocomplete="new-password" aria-label="Second NAS password">
+    </div>
+    <div class="row" style="margin-top:10px;align-items:center;flex-wrap:wrap">
+      <button class="small" id="extraTrust">Trust this NAS's certificate...</button><span class="hint" id="extraTrustState"></span>
+    </div>
+  </div>
+  <div class="keeprow" id="extraKeepRow">
+    <div class="grow"><b>Backups kept there</b><small class="hint">This PC's newest ones. Other PCs' backups there are never removed</small></div>
+    <span class="stepper"><input type="number" id="extraKeep" min="1" max="999" value="7" aria-label="Backups kept in the second place"></span>
+  </div>
   <div class="error" id="settingsError" role="alert"></div>
   <div class="buttons"><button id="settingsCancel">Cancel</button><button class="primary" id="settingsSave">Save</button></div>
 </div></div>
@@ -542,7 +567,9 @@ function render() {
     $("statPC").textContent = (st.account ? st.pc_name + ", only " + st.account : st.pc_name) + (st.is_main ? " (main PC)" : "");
     $("statFiles").textContent = st.files + " files, " + st.size;
     $("statKept").textContent = String(st.backups);
-    $("statKeep").textContent = "keeping the newest " + st.keep + (st.local_keep ? ", and " + st.local_copies + " on this PC" : "");
+    $("statKeep").textContent = "keeping the newest " + st.keep + (st.local_keep ? ", and " + st.local_copies + " on this PC" : "") +
+      (st.extra ? ", also copied to a second place" : "");
+    $("statKeep").title = st.extra ? "Also copied to " + st.extra : "";
     $("where").textContent = "Backups are kept in " + st.storage; $("where").title = st.storage;
     $("openBackups").hidden = !st.storage_is_folder;
   }
@@ -781,7 +808,13 @@ $("restoreGo").onclick = () => {
 };
 
 // ---- settings
-let pinned = "", settings = null;
+let pinned = "", extraPinned = "", settings = null;
+function extraChoice() { return document.querySelector("input[name=extra]:checked").value; }
+function showExtra() {
+  const c = extraChoice();
+  $("extraFolderBox").style.display = c === "folder" ? "" : "none"; $("extraDavBox").style.display = c === "webdav" ? "" : "none";
+  $("extraKeepRow").style.display = c === "none" ? "none" : "";
+}
 function storageChoice() { return document.querySelector("input[name=storage]:checked").value; }
 function whoChoice() { return document.querySelector("input[name=who]:checked").value; }
 function showWho() { $("accountBox").style.display = whoChoice() === "mine" ? "" : "none"; }
@@ -790,7 +823,7 @@ function chips(id, list, target) {
   $(id).replaceChildren(...(list || []).map(path => el("button", {className: "chip", textContent: path, title: "Use this folder", onclick: () => $(target).value = path})));
 }
 async function openSettings() {
-  $("settingsError").textContent = ""; pinned = ""; $("locateState").textContent = "";
+  $("settingsError").textContent = ""; pinned = ""; extraPinned = ""; $("locateState").textContent = "";
   try { settings = await api("/api/settings"); } catch (err) { toast(err.message); return; }
   const s = settings;
   $("wow").value = s.wow; $("wtfDir").value = s.wtf_dir; $("addonsDir").value = s.addons_dir; $("pcName").value = s.pc_name;
@@ -807,8 +840,15 @@ async function openSettings() {
   $("accountHint").textContent = (s.accounts || []).length
     ? "The accounts with settings on this PC are below, the one played last first. Not sure which is yours? Log in, then log out, and pick the one marked played last."
     : "No account has settings on this PC yet. Type yours, or log in to the game once and come back.";
+  document.querySelector("input[name=extra][value=" + (["folder", "webdav"].includes(s.extra) ? s.extra : "none") + "]").checked = true;
+  $("extraDir").value = s.extra_dir || ""; $("extraUrl").value = s.extra_url || ""; $("extraUser").value = s.extra_user || ""; $("extraPassword").value = "";
+  $("extraPassword").placeholder = s.extra_has_password ? "Password (unchanged)" : "Password";
+  $("extraKeep").value = s.extra_keep || 7;
+  $("extraTrustState").className = "hint";
+  $("extraTrustState").textContent = s.extra_trusted ? "This NAS's certificate is trusted." : "Only needed if the NAS has a self-signed certificate.";
+  chips("foundExtra", s.found_cloud, "extraDir");
   $("settingsCancel").style.display = s.configured ? "" : "none";
-  showStorage(); showWho(); show("settings", true);
+  showStorage(); showWho(); showExtra(); show("settings", true);
 }
 $("openSettings").onclick = openSettings;
 $("locate").onclick = async () => {
@@ -830,29 +870,37 @@ $("locate").onclick = async () => {
 };
 for (const radio of document.querySelectorAll("input[name=storage]")) radio.onchange = showStorage;
 for (const radio of document.querySelectorAll("input[name=who]")) radio.onchange = showWho;
+for (const radio of document.querySelectorAll("input[name=extra]")) radio.onchange = showExtra;
 $("settingsCancel").onclick = () => show("settings", false);
 $("settingsSave").onclick = async () => {
   $("settingsError").textContent = "";
   const account = whoChoice() === "mine" ? $("account").value.trim() : "";
   if (whoChoice() === "mine" && !account) { $("settingsError").textContent = "Choose which WoW account is yours."; return; }
+  const extraKeep = parseInt($("extraKeep").value, 10);
+  if (extraChoice() !== "none" && !(extraKeep >= 1 && extraKeep <= 999)) { $("settingsError").textContent = "Keep between 1 and 999 backups in the second place."; return; }
   $("settingsSave").disabled = true;
   try {
     await api("/api/settings", {account, wow: $("wow").value, wtf_dir: $("wtfDir").value, addons_dir: $("addonsDir").value, pc_name: $("pcName").value,
-      storage: storageChoice(), cloud: $("cloud").value, url: $("url").value, user: $("user").value, password: $("password").value, pinned_cert: pinned});
+      storage: storageChoice(), cloud: $("cloud").value, url: $("url").value, user: $("user").value, password: $("password").value, pinned_cert: pinned,
+      extra: extraChoice(), extra_dir: $("extraDir").value, extra_url: $("extraUrl").value, extra_user: $("extraUser").value,
+      extra_password: $("extraPassword").value, extra_pinned_cert: extraPinned, extra_keep: extraKeep || 7});
     show("settings", false); poll();
   } catch (err) { $("settingsError").textContent = err.message; }
   $("settingsSave").disabled = false;
 };
-$("trust").onclick = async () => {
-  $("settingsError").textContent = ""; $("trustState").textContent = "Reading the certificate...";
+// Trusting a NAS's own (self-signed) certificate, for the main place or the second one.
+async function trustNAS(urlId, stateId, keep) {
+  $("settingsError").textContent = ""; $(stateId).textContent = "Reading the certificate...";
   try {
-    const data = await api("/api/trust", {url: $("url").value});
+    const data = await api("/api/trust", {url: $(urlId).value});
     if (confirm("The NAS presented a certificate with this SHA-256 fingerprint:\n\n" + data.fingerprint +
         "\n\nIf this matches what your NAS shows (Control Panel > Security > Certificate on a Synology), press OK to trust exactly this certificate.")) {
-      pinned = data.pinned_cert; $("trustState").textContent = "This certificate will be trusted once you press Save."; $("trustState").className = "hint good";
-    } else { $("trustState").textContent = "Not trusted."; }
-  } catch (err) { $("trustState").textContent = ""; $("settingsError").textContent = err.message; }
-};
+      keep(data.pinned_cert); $(stateId).textContent = "This certificate will be trusted once you press Save."; $(stateId).className = "hint good";
+    } else { $(stateId).textContent = "Not trusted."; }
+  } catch (err) { $(stateId).textContent = ""; $("settingsError").textContent = err.message; }
+}
+$("trust").onclick = () => trustNAS("url", "trustState", cert => pinned = cert);
+$("extraTrust").onclick = () => trustNAS("extraUrl", "extraTrustState", cert => extraPinned = cert);
 
 // ---- choosing a folder
 let browseTarget = "", browseHere = "";
