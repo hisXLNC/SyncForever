@@ -114,6 +114,65 @@ func AccountsIn(wtf string) []string {
 	return out
 }
 
+// ---------------------------------------------------------------- the main PC
+
+// samePC reports whether two PC names are the same PC, as backup file names spell them.
+func samePC(a, b string) bool {
+	return a != "" && b != "" && strings.EqualFold(SafeName(a), SafeName(b))
+}
+
+// IsMain reports whether this PC is the main PC, the one all the others take their settings from.
+func (s *Session) IsMain() bool { return samePC(s.Opt.Main, s.Cfg.PCName) }
+
+// Follows reports whether this PC takes its settings from another PC, the main PC. Its own
+// changes stay on it and are never uploaded.
+func (s *Session) Follows() bool { return s.Opt.Main != "" && !s.IsMain() }
+
+// pcOfName gives the PC part of a backup's file name: "20250101-120000_Desktop.zip" -> "Desktop".
+func pcOfName(name string) string {
+	name = strings.TrimSuffix(filepath.Base(name), ".zip")
+	if i := strings.Index(name, "_"); i >= 0 {
+		return name[i+1:]
+	}
+	return ""
+}
+
+// newestFrom picks the newest backup that counts: with a main PC, only the main PC's own.
+// names must be sorted oldest first.
+func newestFrom(names []string, main string) string {
+	for i := len(names) - 1; i >= 0; i-- {
+		if main == "" || samePC(pcOfName(names[i]), main) {
+			return names[i]
+		}
+	}
+	return ""
+}
+
+// KnownPCs lists this PC and every PC with a backup, newest backup first after this PC.
+func (s *Session) KnownPCs() []string {
+	out := []string{}
+	add := func(name string) {
+		for _, have := range out {
+			if samePC(have, name) {
+				return
+			}
+		}
+		if name != "" {
+			out = append(out, name)
+		}
+	}
+	add(s.Cfg.PCName)
+	names := s.ListSnapshots()
+	if s.remote != nil {
+		names = sortedNames(s.remote.names)
+	}
+	for i := len(names) - 1; i >= 0; i-- {
+		add(pcOfName(names[i])) // PC names are kept file-name safe, so this is the name itself
+	}
+	add(s.Opt.Main)
+	return out
+}
+
 func (s *Session) roots(opt Options) []root {
 	opt = s.eff(opt)
 	list := []root{{"WTF", s.WtfDir()}}
@@ -525,7 +584,7 @@ func (s *Session) doBackup(p *picture) error {
 		os.Remove(target)
 		return errf("%s, so that backup was thrown away. Nothing else was changed; try again with the game closed.", problem)
 	}
-	prune(s.SnapshotDir(), s.Opt.Keep, "")
+	prune(s.SnapshotDir(), s.Opt.Keep, s.latestSnapshot())
 	if err := s.saveState(digest, filepath.Base(target)); err != nil {
 		return err
 	}

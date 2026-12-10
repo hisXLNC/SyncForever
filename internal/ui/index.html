@@ -106,6 +106,9 @@ h1 span{color:var(--gold)}
 .latest .ok{color:var(--green)}.latest .bad{color:#ff8a87}
 .keeprow{display:flex;align-items:center;gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .keeprow b{font-weight:600;display:block}
+select{font:inherit;color:var(--text);background:var(--field);border:1px solid var(--line2);border-radius:10px;padding:7px 10px;max-width:220px;min-width:0;cursor:pointer}
+select:hover:not(:disabled){border-color:#3d475d}
+select:disabled{cursor:default;opacity:.7}
 
 /* buttons */
 button{font:inherit;color:var(--text);background:#1e2533;border:1px solid var(--line2);border-radius:10px;padding:9px 15px;cursor:pointer;
@@ -349,6 +352,10 @@ footer{font-size:12px}
         <span class="stepper"><button id="keepDown" aria-label="Keep fewer">&minus;</button><input type="number" id="keep" min="1" max="999" value="7"><button id="keepUp" aria-label="Keep more">+</button></span>
         <span class="saved" id="keepSaved">Saved</span>
       </div>
+    <div class="keeprow">
+        <div class="grow"><b>Main PC</b><small class="hint" id="mainHint">Changes made on any PC reach the others</small></div>
+        <select id="mainPC" aria-label="Main PC"></select>
+      </div>
     </section>
   </div>
 
@@ -507,7 +514,14 @@ function render() {
   else if (s.game) { tone = "warn"; icon = "game"; head = "WoW is running"; text = "Nothing syncs while the game runs. Press \"Back up when I quit\" and your settings are saved after you close the game."; }
   else if (s.problem) { tone = "bad"; icon = "bad"; head = "Can't check right now"; text = s.problem; }
   else if (st) {
-    if (st.local_changed && st.cloud_changed) { tone = "warn"; icon = "swap"; head = "Both this PC and your backups have changes"; text = "Press Sync now and you'll be asked which to keep."; }
+    const follows = !!(st.main && !st.is_main);
+    if (follows && st.cloud_changed) { tone = "info"; icon = "down"; head = st.main + " has new settings"; text = "Press Sync now to bring them onto this PC. This PC takes its settings from " + st.main + ", the main PC."; }
+    else if (follows && !st.backups) { tone = "info"; icon = "empty"; head = "Waiting for " + st.main; text = st.main + " is the main PC and hasn't made a backup yet. Sync on it first."; }
+    else if (follows) { tone = "ok"; icon = "ok"; head = "In step with " + st.main;
+      text = st.local_changed ? "Changes made on this PC stay here and aren't shared, because " + st.main + " is the main PC. They're replaced when it next has new settings." :
+        "This PC has the settings of " + st.main + ", the main PC."; }
+    else if (st.is_main && st.local_changed) { tone = "warn"; icon = "up"; head = "This PC has changes to back up"; text = "This is the main PC: press Sync now and your other PCs get them."; }
+    else if (st.local_changed && st.cloud_changed) { tone = "warn"; icon = "swap"; head = "Both this PC and your backups have changes"; text = "Press Sync now and you'll be asked which to keep."; }
     else if (st.cloud_changed) { tone = "info"; icon = "down"; head = "A newer backup is waiting"; text = "Press Sync now to bring it onto this PC."; }
     else if (st.local_changed) { tone = "warn"; icon = "up"; head = "This PC has changes to back up"; text = "Press Sync now, or Sync & Play to back up when you're done playing."; }
     else if (!st.files && !st.backups) { tone = "info"; icon = "empty"; head = "Nothing to sync yet"; text = "Start the game once on this PC, close it, then sync."; }
@@ -520,7 +534,7 @@ function render() {
   if (showStats) {
     $("statWhen").textContent = st.latest_pc ? st.latest_when : "None yet";
     $("statFrom").textContent = st.latest_pc ? st.latest_age + ", from " + st.latest_pc : "Sync to make the first one";
-    $("statPC").textContent = st.account ? st.pc_name + ", only " + st.account : st.pc_name;
+    $("statPC").textContent = (st.account ? st.pc_name + ", only " + st.account : st.pc_name) + (st.is_main ? " (main PC)" : "");
     $("statFiles").textContent = st.files + " files, " + st.size;
     $("statKept").textContent = String(st.backups);
     $("statKeep").textContent = "keeping the newest " + st.keep;
@@ -545,6 +559,7 @@ function render() {
     if (st && !box.matches(":active")) box.checked = !leftAlone && !!st.switches[box.dataset.opt];
   }
   $("keep").disabled = $("keepUp").disabled = $("keepDown").disabled = !ready || !st;
+  showMain(st, ready);
   if (st && document.activeElement !== $("keep") && !keepTimer) $("keep").value = st.keep;
   if (s.log.length) addLog(s.log);
   if (s.question && s.question.id !== shownQuestion) {
@@ -626,6 +641,21 @@ function keepChanged() {
     $("keepSaved").classList.add("on"); setTimeout(() => $("keepSaved").classList.remove("on"), 1600);
   }, 700);
 }
+// Main PC: the one every other PC takes its settings from.
+function showMain(st, ready) {
+  const sel = $("mainPC");
+  sel.disabled = !ready || !st;
+  if (!st || document.activeElement === sel) return;
+  const pcs = st.pcs || [];
+  const want = [["", "None"]].concat(pcs.map(pc => [pc, pc + (pc === st.pc_name ? " (this PC)" : "")]));
+  const key = JSON.stringify(want);
+  if (sel.dataset.key !== key) { sel.dataset.key = key; sel.replaceChildren(...want.map(([value, text]) => el("option", {value, textContent: text}))); }
+  sel.value = !st.main ? "" : st.is_main ? st.pc_name : (pcs.find(pc => pc.toLowerCase() === st.main.toLowerCase()) || st.main);
+  $("mainHint").textContent = !st.main ? "None: changes made on any PC reach the others" :
+    st.is_main ? "Your other PCs take their settings from this PC. Changes made on them aren't shared" :
+    "This PC and your others take their settings from " + st.main + ". Changes made here aren't shared";
+}
+$("mainPC").onchange = () => { const v = $("mainPC").value; $("mainPC").blur(); act("set", {option: "main", value: v || "none"}); };
 function bump(by) { const n = (parseInt($("keep").value, 10) || 7) + by; $("keep").value = Math.min(999, Math.max(1, n)); keepChanged(); }
 $("keepUp").onclick = () => bump(1); $("keepDown").onclick = () => bump(-1);
 $("keep").oninput = keepChanged;
@@ -649,13 +679,15 @@ $("openGame").onclick = () => act("open", {option: "game"});
 let chosenBackup = "", chosenParts = [];
 const partNames = {"addon-settings": "Addon settings", "game-settings": "WoW settings", "graphics": "Graphics",
   "sound": "Sound", "addon-files": "Installed addons"};
+function followsMain() { const st = state && state.status; return !!(st && st.main && !st.is_main); }
 function pickedParts() { return [...document.querySelectorAll("#partChips input:checked")].map(i => i.value); }
 function partsChanged() {
   const picked = pickedParts();
   $("restoreGo").disabled = !chosenBackup || picked.length === 0 || comparing;
   $("partNote").textContent = picked.length === 0 ? "Tick at least one part." :
     picked.length === chosenParts.length ? "Everything in this backup is restored." :
-    "Only the ticked parts are restored. The rest stays as it is on this PC, and this mix becomes your newest backup.";
+    "Only the ticked parts are restored. The rest stays as it is on this PC" +
+    (followsMain() ? "." : ", and this mix becomes your newest backup.");
 }
 function showParts(parts, path) {
   chosenParts = parts;
@@ -713,7 +745,7 @@ $("restore").onclick = async () => {
         if (!b.undo && index === 0) title.append(el("span", {className: "tag", textContent: "Newest"}));
         const sub = el("small", {});
         if (b.undo) sub.append("This PC's settings from before a restore, " + b.age + " · " + b.files + " files · " + b.size);
-        else sub.append(el("span", {className: "pc", textContent: b.pc}), "  " + b.age + " · " + b.files + " files · " + b.size);
+        else sub.append(el("span", {className: "pc", textContent: b.pc + (b.main ? " (main PC)" : "")}), "  " + b.age + " · " + b.files + " files · " + b.size);
         const text = el("span", {className: "txt"}, title, sub);
         const row = el("label", {className: "item"}, radio, text);
         radio.onchange = () => { chosenBackup = b.path; showParts(b.parts || [], b.path);

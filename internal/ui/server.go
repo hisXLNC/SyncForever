@@ -54,6 +54,9 @@ type statusJSON struct {
 	StorageIsDir bool            `json:"storage_is_folder"`
 	Switches     map[string]bool `json:"switches"`
 	Account      string          `json:"account"` // the only WoW account synced, or "" for everyone's
+	Main         string          `json:"main"`    // the PC the others take their settings from, or ""
+	IsMain       bool            `json:"is_main"`
+	PCs          []string        `json:"pcs"` // this PC and every PC with a backup
 }
 
 // Server runs the window.
@@ -183,7 +186,8 @@ func (s *Server) refreshStatus() {
 					LatestPC: st.LatestPC, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
 					Storage: session.StorageLabel(), PCName: session.Cfg.PCName, WtfDir: session.WtfDir(),
 					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Switches: map[string]bool{},
-					StorageIsDir: session.Cfg.Storage != "webdav", Account: st.Account}
+					StorageIsDir: session.Cfg.Storage != "webdav", Account: st.Account,
+					Main: st.Main, IsMain: st.IsMain, PCs: st.PCs}
 				for _, name := range core.OptionNames {
 					out.Switches[name] = session.Opt.Get(name)
 				}

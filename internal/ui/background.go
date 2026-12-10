@@ -134,6 +134,8 @@ func (s *Server) trayStatus() string {
 		return "the game is running"
 	case s.problem != "":
 		return "needs a look"
+	case s.status != nil && s.status.Main != "" && !s.status.IsMain && !s.status.CloudChanged:
+		return "in step with " + s.status.Main // a PC that follows the main PC never uploads
 	case s.status != nil && (s.status.LocalChanged || s.status.CloudChanged):
 		return "changes waiting to sync"
 	case s.status != nil:

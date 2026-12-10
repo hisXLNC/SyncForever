@@ -318,9 +318,23 @@ func (s *Session) remotePull(needAll bool) error {
 			os.Remove(cached)
 		}
 	}
+	found, err := dav.download("options.json", s.optionsFile())
+	if err != nil {
+		return err
+	}
+	if !found {
+		os.Remove(s.optionsFile())
+	}
+	data, _ := os.ReadFile(s.optionsFile())
+	opt, _ := loadOptions(s.optionsFile())
 	wanted := sortedNames(names)
 	if !needAll && len(wanted) > 1 {
-		wanted = wanted[len(wanted)-1:]
+		// The newest backup, and the main PC's newest if there is a main PC.
+		newest, main := wanted[len(wanted)-1], newestFrom(wanted, opt.Main)
+		wanted = []string{newest}
+		if main != "" && main != newest {
+			wanted = []string{main, newest}
+		}
 	}
 	for _, name := range wanted {
 		if !isFile(filepath.Join(folder, name)) {
@@ -330,14 +344,6 @@ func (s *Session) remotePull(needAll bool) error {
 			}
 		}
 	}
-	found, err := dav.download("options.json", s.optionsFile())
-	if err != nil {
-		return err
-	}
-	if !found {
-		os.Remove(s.optionsFile())
-	}
-	data, _ := os.ReadFile(s.optionsFile())
 	s.remote = &remoteState{dav: dav, names: names, options: data}
 	return nil
 }
@@ -360,7 +366,11 @@ func (s *Session) remotePush() error {
 	}
 	all := sortedNames(names)
 	if len(all) > s.Opt.Keep {
+		mainNewest := newestFrom(all, s.Opt.Main) // never removed: the other PCs need it
 		for _, old := range all[:len(all)-s.Opt.Keep] {
+			if old == mainNewest {
+				continue
+			}
 			dav.remove("snapshots/" + old)
 			delete(names, old)
 			os.Remove(filepath.Join(folder, old))

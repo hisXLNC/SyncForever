@@ -147,7 +147,7 @@ func (s *Session) changedSince(st state) (changed, known bool, err error) {
 
 // sameSwitches reports whether two sets of options sync the same kinds of files.
 func sameSwitches(a, b Options) bool {
-	a.Keep, b.Keep = 0, 0
+	a.Keep, b.Keep, a.Main, b.Main = 0, 0, "", ""
 	return a == b
 }
 
@@ -163,10 +163,9 @@ func (s *Session) Sync(prefer string) error {
 		return err
 	}
 	digest := now.digest
-	snaps := s.ListSnapshots()
-	latest := ""
-	if len(snaps) > 0 {
-		latest = snaps[len(snaps)-1]
+	latest := s.latestSnapshot()
+	if s.Opt.Main != "" {
+		return s.syncWithMain(st, now, latest)
 	}
 
 	needsBackup := digest != "" && digest != st.LastHash
@@ -225,8 +224,66 @@ func (s *Session) Sync(prefer string) error {
 	return nil
 }
 
+// syncWithMain syncs when one PC is the main PC. The main PC only ever backs up: its settings
+// are the ones every PC gets. Every other PC only ever takes the main PC's newest backup; its
+// own changes stay on it, and are replaced as soon as the main PC has something new.
+func (s *Session) syncWithMain(st state, now *picture, latest string) error {
+	main, digest := s.Opt.Main, now.digest
+	var manifest *Manifest
+	if latest != "" {
+		m, err := ReadManifest(latest)
+		if err != nil {
+			return err
+		}
+		manifest = m
+	}
+	if s.IsMain() {
+		switch {
+		case digest == "":
+			return errf("No settings found in %s. Start the game once on this PC first.", s.WtfDir())
+		case manifest != nil && manifest.Hash == digest:
+			if err := s.saveState(digest, filepath.Base(latest)); err != nil {
+				return err
+			}
+			s.say("Already up to date. This is the main PC, so your other PCs take their settings from it.")
+			return nil
+		}
+		return s.doBackup(now)
+	}
+	switch {
+	case latest == "":
+		s.say("%s is the main PC and hasn't made a backup yet. Sync on %s first; this PC gets its settings after that.", main, main)
+		return nil
+	case digest != "" && manifest.Hash == digest:
+		if err := s.saveState(digest, filepath.Base(latest)); err != nil {
+			return err
+		}
+		s.say("Already up to date with %s, the main PC.", manifest.PC)
+		return nil
+	case filepath.Base(latest) != st.LastSnapshot:
+		s.say("Bringing in the settings of %s, the main PC.", manifest.PC)
+		return s.doRestore(latest)
+	}
+	if digest != "" && digest != st.LastHash {
+		s.say("This PC takes its settings from %s, the main PC, so the changes made here stay on this PC and "+
+			"aren't shared. They are replaced when %s next has new settings.", manifest.PC, manifest.PC)
+		return nil
+	}
+	s.say("Already up to date with %s, the main PC.", manifest.PC)
+	return nil
+}
+
+// notMain refuses to share this PC's settings when another PC is the main PC.
+func (s *Session) notMain() error {
+	return errf("%s is the main PC, so only its settings are shared and this PC's aren't uploaded. To share this "+
+		"PC's settings, make it the main PC (set main this) or turn off the main PC (set main none).", s.Opt.Main)
+}
+
 // Backup uploads this PC's settings as a new backup.
 func (s *Session) Backup() error {
+	if s.Follows() {
+		return s.notMain()
+	}
 	if err := s.requireGameClosed(true); err != nil {
 		return err
 	}
@@ -243,6 +300,7 @@ type BackupInfo struct {
 	Size  string   `json:"size"`
 	Files int      `json:"files"`
 	Undo  bool     `json:"undo"`
+	Main  bool     `json:"main"`  // made by the main PC
 	Parts []string `json:"parts"` // what it holds that is switched on here, by 'set' name
 }
 
@@ -261,9 +319,14 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 		}
 		info, _ := os.Stat(snaps[i])
 		size := HumanSize(info.Size())
+		isMain := samePC(pcOfName(snaps[i]), s.Opt.Main)
+		from := m.PC
+		if isMain {
+			from += " (the main PC)"
+		}
 		list = append(list, BackupInfo{Path: snaps[i], When: LongWhen(m.Time), Age: HumanAge(m.Time), PC: m.PC,
-			Size: size, Files: m.Files, Parts: s.partsHere(m),
-			Label: fmt.Sprintf("%s  -  %s, from %s, %s", LongWhen(m.Time), HumanAge(m.Time), m.PC, size)})
+			Size: size, Files: m.Files, Parts: s.partsHere(m), Main: isMain,
+			Label: fmt.Sprintf("%s  -  %s, from %s, %s", LongWhen(m.Time), HumanAge(m.Time), from, size)})
 	}
 	undo := s.LocalBackupList()
 	for i := len(undo) - 1; i >= 0; i-- {
@@ -286,6 +349,10 @@ func (s *Session) restoreAndShare(chosen, latest string) error {
 	if err := s.doRestore(chosen); err != nil {
 		return err
 	}
+	if s.Follows() {
+		s.keepUntilMainChanges()
+		return nil
+	}
 	if chosen != latest {
 		// These settings are now the ones wanted everywhere, so make them the newest backup.
 		s.say("Saving these settings as the newest backup so your other PCs get them too.")
@@ -294,11 +361,21 @@ func (s *Session) restoreAndShare(chosen, latest string) error {
 	return nil
 }
 
-func (s *Session) latestSnapshot() string {
-	if snaps := s.ListSnapshots(); len(snaps) > 0 {
-		return snaps[len(snaps)-1]
+// latestSnapshot is the newest backup this PC goes by: with a main PC, the main PC's newest.
+func (s *Session) latestSnapshot() string { return newestFrom(s.ListSnapshots(), s.Opt.Main) }
+
+// keepUntilMainChanges is for a PC that follows the main PC, after the player put other
+// settings on it: they stay until the main PC has new settings, instead of being replaced at
+// the next sync.
+func (s *Session) keepUntilMainChanges() {
+	latest := s.latestSnapshot()
+	now, err := s.look(s.Opt)
+	if err != nil || latest == "" {
+		return
 	}
-	return ""
+	s.saveState(now.digest, filepath.Base(latest))
+	s.say("This PC takes its settings from %s, the main PC, so this isn't shared with your other PCs. "+
+		"It stays until %s next has new settings.", s.Opt.Main, s.Opt.Main)
 }
 
 // NewerBackupWaiting reports whether another PC has made a backup this PC hasn't seen yet.
@@ -382,12 +459,16 @@ func (s *Session) restoreParts(chosen string) error {
 		flags[key] = true
 	}
 	full := s.Opt
-	s.Opt = optionsFromMap(flags, Options{Keep: full.Keep})
+	s.Opt = optionsFromMap(flags, Options{Keep: full.Keep, Main: full.Main})
 	s.say("Restoring only: %s.", strings.Join(names, ", "))
 	err = s.doRestore(chosen)
 	s.Opt = full
 	if err != nil {
 		return err
+	}
+	if s.Follows() {
+		s.keepUntilMainChanges()
+		return nil
 	}
 	// Until the mix is backed up, this PC no longer matches any backup as a whole.
 	st := s.loadState()
@@ -482,15 +563,18 @@ func (s *Session) List() error {
 
 // Status is a summary of where things stand.
 type Status struct {
-	Files        int    `json:"files"`
-	Bytes        int64  `json:"bytes"`
-	Backups      int    `json:"backups"`
-	LatestPC     string `json:"latest_pc"`
-	LatestTime   int64  `json:"latest_time"`
-	LocalChanged bool   `json:"local_changed"`
-	CloudChanged bool   `json:"cloud_changed"`
-	GameRunning  bool   `json:"game_running"`
-	Account      string `json:"account"` // the only WoW account synced, or "" for the whole settings folder
+	Files        int      `json:"files"`
+	Bytes        int64    `json:"bytes"`
+	Backups      int      `json:"backups"`
+	LatestPC     string   `json:"latest_pc"`
+	LatestTime   int64    `json:"latest_time"`
+	LocalChanged bool     `json:"local_changed"`
+	CloudChanged bool     `json:"cloud_changed"`
+	GameRunning  bool     `json:"game_running"`
+	Account      string   `json:"account"` // the only WoW account synced, or "" for the whole settings folder
+	Main         string   `json:"main"`    // the PC all the others take their settings from, or ""
+	IsMain       bool     `json:"is_main"` // this PC is the main PC
+	PCs          []string `json:"pcs"`     // this PC and every PC with a backup
 }
 
 func (s *Session) Status() (Status, error) {
@@ -501,7 +585,7 @@ func (s *Session) Status() (Status, error) {
 	}
 	files := now.files
 	out := Status{Files: len(files), Backups: s.snapshotCount(), GameRunning: s.GameRunning(s.Cfg.WowDir),
-		Account: s.Cfg.Account}
+		Account: s.Cfg.Account, Main: s.Opt.Main, IsMain: s.IsMain(), PCs: s.KnownPCs()}
 	for _, path := range files {
 		if info, err := os.Stat(path); err == nil {
 			out.Bytes += info.Size()
@@ -528,6 +612,11 @@ func (s *Session) Status() (Status, error) {
 		if out.CloudChanged && digest != "" && m.Hash == digest {
 			out.CloudChanged, out.LocalChanged = false, false // this PC already matches the newest backup
 		}
+		if out.IsMain { // the main PC never takes other settings; it has changes if its newest backup differs
+			out.CloudChanged, out.LocalChanged = false, digest != "" && m.Hash != digest
+		}
+	} else if out.IsMain {
+		out.LocalChanged = digest != ""
 	}
 	return out, nil
 }
@@ -553,6 +642,14 @@ func (s *Session) PrintStatus() error {
 		s.say("Syncing for : the WoW account %s only (other accounts, graphics, sound and installed addons stay as they are)", s.Cfg.Account)
 	} else {
 		s.say("Syncing for : everyone on this PC (the whole settings folder)")
+	}
+	switch {
+	case st.IsMain:
+		s.say("Main PC     : this PC. Your other PCs take their settings from it")
+	case st.Main != "":
+		s.say("Main PC     : %s. This PC takes its settings from it; changes made here aren't shared", st.Main)
+	default:
+		s.say("Main PC     : none. Changes made on any PC reach the others")
 	}
 	s.printOptions()
 	s.say("Settings    : %d files, %s", st.Files, HumanSize(st.Bytes))
@@ -599,6 +696,9 @@ func (s *Session) PrintOptions() error {
 func (s *Session) Set(name, value string) error {
 	if strings.EqualFold(name, "account") {
 		return s.SetAccount(value)
+	}
+	if strings.EqualFold(name, "main") {
+		return s.SetMain(value)
 	}
 	name, value = strings.ToLower(name), strings.ToLower(value)
 	if alias, ok := optionAliases[name]; ok {
@@ -698,6 +798,54 @@ func (s *Session) SetAccount(name string) error {
 	return nil
 }
 
+// SetMain chooses the main PC, the one every other PC takes its settings from: "this", the
+// name of a PC that has made a backup, or "none". It applies to every PC.
+func (s *Session) SetMain(name string) error {
+	name = strings.TrimSpace(name)
+	switch strings.ToLower(name) {
+	case "", "none", "off", "no":
+		name = ""
+	case "this", "me", "here":
+		name = s.Cfg.PCName
+	}
+	if name != "" {
+		found := ""
+		for _, pc := range s.KnownPCs() {
+			if samePC(pc, name) {
+				found = pc
+			}
+		}
+		if found == "" {
+			return errf("No PC called %q has made a backup. Use one of: %s (or this, or none).", name,
+				strings.Join(s.KnownPCs(), ", "))
+		}
+		name = found
+	}
+	before := s.Opt.Main
+	s.Opt.Main = name
+	if err := s.saveSharedOptions(); err != nil {
+		s.Opt.Main = before
+		return err
+	}
+	switch {
+	case name == "":
+		s.say("There is no main PC now. Changes made on any PC reach the others again.")
+	case s.IsMain():
+		s.say("This PC (%s) is now the main PC. Your other PCs take their settings from it from their next sync; "+
+			"changes made on them stay on that PC and aren't shared.", name)
+		if s.latestSnapshot() == "" {
+			s.say("It has no backup yet: sync on this PC to make the first one.")
+		}
+	default:
+		s.say("%s is now the main PC. This PC and your other PCs take their settings from it from their next sync; "+
+			"changes made on them stay on that PC and aren't shared.", name)
+		if s.latestSnapshot() == "" {
+			s.say("%s has no backup yet: sync on it first.", name)
+		}
+	}
+	return nil
+}
+
 // SetKeep sets how many backups are kept.
 func (s *Session) SetKeep(count int) error {
 	if count < 1 {
@@ -708,7 +856,7 @@ func (s *Session) SetKeep(count int) error {
 		return err
 	}
 	if !s.usesWebDAV() { // on a NAS, the upload step removes the extra ones
-		prune(s.SnapshotDir(), count, "")
+		prune(s.SnapshotDir(), count, s.latestSnapshot())
 	}
 	s.say("Keeping the newest %d backups.", count)
 	return nil
@@ -926,6 +1074,9 @@ func (a *App) SaveSetup(in Setup) (*Session, bool, error) {
 		opt.Keep = in.Keep
 	}
 	opt = optionsFromMap(in.Switches, opt)
+	if old := a.LoadConfig(); old != nil && samePC(opt.Main, old.PCName) && !samePC(old.PCName, s.Cfg.PCName) {
+		opt.Main = s.Cfg.PCName // the main PC was renamed; it stays the main PC
+	}
 	if !opt.anyOn() {
 		return nil, false, errf("Leave at least one kind of file to sync switched on.")
 	}

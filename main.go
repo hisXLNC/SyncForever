@@ -38,6 +38,7 @@ Start it without a command to open the window. Commands:
   options    show what is synced
   set        choose what to sync:  set addon-settings|game-settings|graphics|sound|addon-files on|off
              on a PC several people play on:  set account <your WoW account>  (or: set account everyone)
+             one PC all the others take their settings from:  set main this  (or a PC's name, or: set main none)
   keep       how many backups to keep:  keep 14
   setup      set up this PC from the terminal (setup --help lists the choices)
   selftest   check that SyncForever works on this PC, without touching the game
@@ -329,7 +330,7 @@ func run(args []string) error {
 	case "set":
 		if len(rest) != 2 {
 			return &core.SyncError{Msg: "Use:  set <" + strings.Join(core.OptionNames, " | ") + "> on|off   or   set keep <number>" +
-				"   or   set account <your WoW account>|everyone"}
+				"   or   set account <your WoW account>|everyone   or   set main this|<PC name>|none"}
 		}
 		a.Option, a.Value = rest[0], rest[1]
 	case "keep":

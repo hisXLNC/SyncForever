@@ -491,6 +491,7 @@ func All() []Check {
 	restore, place, bad := "Restoring", "Restoring to the right place", "Damaged or hostile backups"
 	syncing, choice, custom, nas := "Syncing between PCs", "Choosing what to sync", "Folders in other places", "NAS"
 	shared := "A PC several people play on"
+	mainPC := "A main PC"
 	return []Check{
 		{shared, "only my account's settings are brought in", onlyMyAccountIsBroughtIn},
 		{shared, "other people playing makes no backup", otherPeoplePlayingMakesNoBackup},
@@ -499,6 +500,15 @@ func All() []Check {
 		{shared, "a backup of another account restores nothing", aWrongAccountRestoresNothing},
 		{shared, "restoring some parts leaves the shared ones alone", restoringSomePartsOnASharedPC},
 		{shared, "accounts are listed, the one played last first", accountsAreListedNewestFirst},
+		{mainPC, "other PCs take the main PC's settings and keep their own changes to themselves", otherPCsTakeTheMainPCsSettings},
+		{mainPC, "the main PC never takes another PC's settings", theMainPCNeverTakesOtherSettings},
+		{mainPC, "a new main PC without a backup makes one", aMainPCWithoutABackupMakesOne},
+		{mainPC, "other PCs wait for the main PC's first backup", aFollowingPCWaitsForTheMainPC},
+		{mainPC, "a PC that follows the main PC can't upload a backup", aFollowingPCCantBackUp},
+		{mainPC, "a picked backup stays until the main PC has new settings", aPickedBackupStaysUntilTheMainPCChanges},
+		{mainPC, "an unknown main PC is refused", choosingAnUnknownMainPCIsRefused},
+		{mainPC, "renaming the main PC keeps it the main PC", renamingTheMainPCKeepsIt},
+		{mainPC, "a main PC works through a NAS", aMainPCThroughANAS},
 		{running, "every command refuses while the game runs", everyCommandRefusesWhileGameRuns},
 		{running, "refuses when it cannot tell whether the game runs", refusesWhenItCannotTell},
 		{running, "there is no override", thereIsNoOverride},

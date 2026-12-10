@@ -108,6 +108,7 @@ Everything in the window is also available from a terminal. On Windows, download
 | `status` | Show whether anything is waiting to be synced. |
 | `options` | Show the sync options. |
 | `set addon-settings off` | Choose what to sync (see below). |
+| `set main this` | Make this PC the main PC, the one all your other PCs take their settings from (see below). `set main Desktop` picks another PC by name; `set main none` turns it off. |
 | `set account 12345678#1` | On a PC several people play on, sync only your WoW account (see below). `set account everyone` goes back to the whole settings folder. |
 | `undo` | Put back this PC's settings from before the last restore. |
 | `watch` | The game is already running: back up when it closes. |
@@ -139,6 +140,18 @@ You choose what follows you from PC to PC. In the window the choices are under "
 - Switching a choice off deletes nothing. Files of that kind stay as they are on each PC and are no longer synced.
 - The `.bak` copies the game keeps of every settings file are never synced.
 - Graphics and sound share one file, `Config.wtf`, so SyncForever copies its lines one by one rather than the whole file. Your account name, realm list and hardware choices (which monitor, graphics card and speakers to use) always stay as each PC has them.
+
+## A main PC
+
+Normally the newest change wins: whichever PC you last played on shares its settings with the others. If you'd rather keep one PC as the master copy, make it the **main PC**. Under "What to sync", choose it in **Main PC** (or run `set main this` on that PC). The choice applies to all your PCs.
+
+- The main PC backs up whenever its settings change, and never takes settings from another PC.
+- Your other PCs only ever take the main PC's newest backup. Each sync, and Sync & Play, brings it in as soon as the main PC has something new, without asking.
+- Changes made on the other PCs stay on that PC and aren't uploaded. They are replaced the next time the main PC has new settings. The PC's settings from before are kept, so **Undo** can still put them back.
+- "Restore a backup" works as usual on any PC. On the main PC, a restored backup becomes the newest one and reaches the others. On another PC it stays on that PC until the main PC has new settings.
+- The main PC's newest backup is never removed to make room, however few backups you keep.
+- To go back to the newest change winning, choose **None** (`set main none`).
+- Every PC needs this version or newer for the main PC to work. Update them all.
 
 ## A PC several people play on
 

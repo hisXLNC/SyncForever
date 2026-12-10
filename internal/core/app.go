@@ -148,6 +148,9 @@ type Options struct {
 	Graphics      bool
 	Sound         bool
 	AddonFiles    bool
+	// Main is the PC every other PC takes its settings from. Empty means no main PC: changes
+	// made on any PC reach the others.
+	Main string
 }
 
 // The switches, by the name used with the 'set' command, in display order.
@@ -234,6 +237,10 @@ func loadOptions(path string) (Options, bool) {
 			if key == "keep" && v >= 1 {
 				opt.Keep = int(v)
 			}
+		case string:
+			if key == "main_pc" {
+				opt.Main = strings.TrimSpace(v)
+			}
 		}
 	}
 	return optionsFromMap(flags, opt), true
@@ -243,6 +250,9 @@ func saveOptions(path string, o Options) error {
 	out := map[string]any{"keep": o.Keep}
 	for key, value := range o.Map() {
 		out[key] = value
+	}
+	if o.Main != "" {
+		out["main_pc"] = o.Main
 	}
 	return writeJSON(path, out)
 }
