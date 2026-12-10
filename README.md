@@ -109,6 +109,7 @@ Everything in the window is also available from a terminal. On Windows, download
 | `options` | Show the sync options. |
 | `set addon-settings off` | Choose what to sync (see below). |
 | `set main this` | Make this PC the main PC, the one all your other PCs take their settings from (see below). `set main Desktop` picks another PC by name; `set main none` turns it off. |
+| `set keep-local 7` | Also keep the newest 7 of this PC's backups on this PC, apart from the cloud. `keep 3` sets the number kept in the cloud. |
 | `set account 12345678#1` | On a PC several people play on, sync only your WoW account (see below). `set account everyone` goes back to the whole settings folder. |
 | `undo` | Put back this PC's settings from before the last restore. |
 | `watch` | The game is already running: back up when it closes. |
@@ -133,7 +134,16 @@ You choose what follows you from PC to PC. In the window the choices are under "
 | Sound | No | `set sound on` | Volume levels and sound options from `Config.wtf`. |
 | Addon installs | No | `set addon-files on` | The addons themselves (`Interface\AddOns`), so a new PC needs no addon installs. Backups get much larger. |
 
-`set keep 14` changes how many backups are kept. The default is 7.
+### How many backups are kept
+
+Under "What to sync" you choose two numbers:
+
+- **Backups kept in the cloud** (`set keep 3`): how many backups stay in your cloud folder or NAS. It's the same for every PC. The default is 7.
+- **Copies kept on this PC** (`set keep-local 7`): each backup this PC makes is also copied to the PC itself, and this many are kept. Each PC chooses its own number. The default is 0, which keeps none. Setting a lower number removes the oldest copies straight away.
+
+So you can keep only 3 backups in the cloud to save space there, and 7 on your PC. The copies on the PC are in `local-copies` in SyncForever's own folder (`%USERPROFILE%\.syncforever` on Windows). Under "Restore a backup", the ones no longer in the cloud are listed under "Kept on this PC only", and restoring one makes it the newest backup again for your other PCs.
+
+The safety copies SyncForever makes before each restore, for Undo, are separate and not counted here.
 
 - Use `off` in place of `on` to switch a choice off. At least one must stay on.
 - Choices are stored with the backups, so changing one on any PC applies to all of them from their next sync.

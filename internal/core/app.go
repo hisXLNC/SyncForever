@@ -76,7 +76,10 @@ func (a *App) say(format string, args ...any) { fmt.Fprintf(a.Out, format+"\n", 
 func (a *App) ConfigFile() string   { return filepath.Join(a.Home, "config.json") }
 func (a *App) stateFile() string    { return filepath.Join(a.Home, "state.json") }
 func (a *App) LocalBackups() string { return filepath.Join(a.Home, "local-backups") }
-func (a *App) webdavCache() string  { return filepath.Join(a.Home, "webdav-cache") }
+
+// LocalCopies is where this PC keeps its own copies of the backups it makes.
+func (a *App) LocalCopies() string { return filepath.Join(a.Home, "local-copies") }
+func (a *App) webdavCache() string { return filepath.Join(a.Home, "webdav-cache") }
 
 // CancelWait stops a Play that is waiting for the game.
 func (a *App) CancelWait() {
@@ -126,6 +129,9 @@ type Config struct {
 	// on a PC several people play on. Only that account's settings are synced then. Empty means
 	// the whole settings folder.
 	Account string `json:"account,omitempty"`
+	// LocalKeep is how many of its own backups this PC also keeps on itself, apart from the
+	// ones kept in the cloud. 0 keeps none.
+	LocalKeep int `json:"local_keep,omitempty"`
 }
 
 // LoadConfig returns this PC's setup, or nil if there is none yet.

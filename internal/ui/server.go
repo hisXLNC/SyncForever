@@ -41,6 +41,8 @@ type statusJSON struct {
 	Files        int             `json:"files"`
 	Size         string          `json:"size"`
 	Backups      int             `json:"backups"`
+	LocalCopies  int             `json:"local_copies"` // this PC's own copies of its backups
+	LocalKeep    int             `json:"local_keep"`
 	LatestPC     string          `json:"latest_pc"`
 	LatestWhen   string          `json:"latest_when"`
 	LatestAge    string          `json:"latest_age"`
@@ -183,7 +185,7 @@ func (s *Server) refreshStatus() {
 			var st core.Status
 			if st, err = session.Status(); err == nil {
 				out = &statusJSON{Files: st.Files, Size: core.HumanSize(st.Bytes), Backups: st.Backups,
-					LatestPC: st.LatestPC, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
+					LatestPC: st.LatestPC, LocalCopies: st.LocalCopies, LocalKeep: st.LocalKeep, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
 					Storage: session.StorageLabel(), PCName: session.Cfg.PCName, WtfDir: session.WtfDir(),
 					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Switches: map[string]bool{},
 					StorageIsDir: session.Cfg.Storage != "webdav", Account: st.Account,

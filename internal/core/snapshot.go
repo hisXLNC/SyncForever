@@ -385,6 +385,55 @@ func (s *Session) ListSnapshots() []string { return zipsIn(s.SnapshotDir()) }
 // LocalBackupList returns the safety copies made before restores, oldest first.
 func (s *Session) LocalBackupList() []string { return zipsIn(s.LocalBackups()) }
 
+// LocalCopyList lists this PC's own copies of its backups, oldest first.
+func (s *Session) LocalCopyList() []string { return zipsIn(s.LocalCopies()) }
+
+// keepLocalCopy puts a copy of a backup just made on this PC, then removes the oldest copies
+// beyond the number kept. A copy that can't be made never undoes the backup.
+func (s *Session) keepLocalCopy(backup string) {
+	if s.Cfg.LocalKeep < 1 {
+		return
+	}
+	folder := s.LocalCopies()
+	dest := filepath.Join(folder, filepath.Base(backup))
+	if err := copyFile(backup, dest); err != nil {
+		s.say("Couldn't keep a copy of this backup on this PC (%v). The backup itself is fine.", err)
+		return
+	}
+	prune(folder, s.Cfg.LocalKeep, dest)
+}
+
+// copyFile copies a file through a temporary name, so a half-written copy is never left behind.
+func copyFile(from, to string) error {
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		return err
+	}
+	src, err := os.Open(from)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	partial := strings.TrimSuffix(to, ".zip") + ".partial"
+	out, err := os.Create(partial)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, src); err != nil {
+		out.Close()
+		os.Remove(partial)
+		return err
+	}
+	if err := out.Close(); err != nil {
+		os.Remove(partial)
+		return err
+	}
+	if err := os.Rename(partial, to); err != nil {
+		os.Remove(partial)
+		return err
+	}
+	return nil
+}
+
 // ReadManifest reads the record inside a backup.
 func ReadManifest(path string) (*Manifest, error) {
 	notYet := errf("The backup %s can't be read yet. Your cloud drive app may still be downloading it - "+
@@ -588,6 +637,7 @@ func (s *Session) doBackup(p *picture) error {
 	if err := s.saveState(digest, filepath.Base(target)); err != nil {
 		return err
 	}
+	s.keepLocalCopy(target)
 	s.writeStatus("backup", s.Cfg.PCName)
 	info, _ := os.Stat(target)
 	where := ""

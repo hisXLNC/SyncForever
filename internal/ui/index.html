@@ -348,9 +348,14 @@ footer{font-size:12px}
         <label class="opt wide"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg></span><span class="txt"><b>Installed addons</b><small>The addons themselves. Makes backups much larger</small></span><input type="checkbox" class="switch" data-opt="addon-files"></label>
       </div>
     <div class="keeprow">
-        <div class="grow"><b>Backups to keep</b><small class="hint">Older ones are removed automatically</small></div>
-        <span class="stepper"><button id="keepDown" aria-label="Keep fewer">&minus;</button><input type="number" id="keep" min="1" max="999" value="7"><button id="keepUp" aria-label="Keep more">+</button></span>
+        <div class="grow"><b>Backups kept in the cloud</b><small class="hint">For every PC. Older ones are removed automatically</small></div>
+        <span class="stepper"><button id="keepDown" aria-label="Keep fewer">&minus;</button><input type="number" id="keep" min="1" max="999" value="7" aria-label="Backups kept in the cloud"><button id="keepUp" aria-label="Keep more">+</button></span>
         <span class="saved" id="keepSaved">Saved</span>
+      </div>
+    <div class="keeprow">
+        <div class="grow"><b>Copies kept on this PC</b><small class="hint" id="keepLocalHint">Just this PC: its own backups, apart from the cloud. 0 keeps none</small></div>
+        <span class="stepper"><button id="keepLocalDown" aria-label="Keep fewer on this PC">&minus;</button><input type="number" id="keepLocal" min="0" max="999" value="0" aria-label="Copies kept on this PC"><button id="keepLocalUp" aria-label="Keep more on this PC">+</button></span>
+        <span class="saved" id="keepLocalSaved">Saved</span>
       </div>
     <div class="keeprow">
         <div class="grow"><b>Main PC</b><small class="hint" id="mainHint">Changes made on any PC reach the others</small></div>
@@ -537,7 +542,7 @@ function render() {
     $("statPC").textContent = (st.account ? st.pc_name + ", only " + st.account : st.pc_name) + (st.is_main ? " (main PC)" : "");
     $("statFiles").textContent = st.files + " files, " + st.size;
     $("statKept").textContent = String(st.backups);
-    $("statKeep").textContent = "keeping the newest " + st.keep;
+    $("statKeep").textContent = "keeping the newest " + st.keep + (st.local_keep ? ", and " + st.local_copies + " on this PC" : "");
     $("where").textContent = "Backups are kept in " + st.storage; $("where").title = st.storage;
     $("openBackups").hidden = !st.storage_is_folder;
   }
@@ -558,9 +563,13 @@ function render() {
     box.closest(".opt").title = leftAlone ? "Shared by everyone on this PC, so it stays as it is while only your account is synced" : (box.closest(".opt").dataset.title || "");
     if (st && !box.matches(":active")) box.checked = !leftAlone && !!st.switches[box.dataset.opt];
   }
-  $("keep").disabled = $("keepUp").disabled = $("keepDown").disabled = !ready || !st;
+  for (const k of steppers) {
+    $(k.id).disabled = $(k.id + "Up").disabled = $(k.id + "Down").disabled = !ready || !st;
+    if (st && document.activeElement !== $(k.id) && !k.timer) $(k.id).value = st[k.field];
+  }
+  if (st) $("keepLocalHint").textContent = "Just this PC: its own backups, apart from the cloud. " +
+    (st.local_keep ? st.local_copies + " kept so far" : "0 keeps none");
   showMain(st, ready);
-  if (st && document.activeElement !== $("keep") && !keepTimer) $("keep").value = st.keep;
   if (s.log.length) addLog(s.log);
   if (s.question && s.question.id !== shownQuestion) {
     shownQuestion = s.question.id;
@@ -629,17 +638,25 @@ function addLog(lines) {
 }
 $("clearLog").onclick = () => { $("log").replaceChildren(el("div", {className: "empty", textContent: "Cleared."})); $("latest").hidden = true; };
 
-// Backups to keep: saved on its own a moment after the last change.
-let keepTimer = 0;
-function keepChanged() {
-  clearTimeout(keepTimer);
-  keepTimer = setTimeout(async () => {
-    keepTimer = 0;
-    const n = parseInt($("keep").value, 10);
-    if (!(n >= 1 && n <= 999)) { toast("Keep between 1 and 999 backups."); $("keep").value = state.status ? state.status.keep : 7; return; }
-    await act("set", {option: "keep", value: String(n)});
-    $("keepSaved").classList.add("on"); setTimeout(() => $("keepSaved").classList.remove("on"), 1600);
-  }, 700);
+// How many backups to keep, in the cloud and on this PC: each saved on its own a moment after the last change.
+const steppers = [
+  {id: "keep", field: "keep", option: "keep", min: 1, fallback: 7, what: "Keep between 1 and 999 backups in the cloud.", timer: 0},
+  {id: "keepLocal", field: "local_keep", option: "keep-local", min: 0, fallback: 0, what: "Keep between 0 and 999 copies on this PC.", timer: 0},
+];
+for (const k of steppers) {
+  const changed = () => {
+    clearTimeout(k.timer);
+    k.timer = setTimeout(async () => {
+      k.timer = 0;
+      const n = parseInt($(k.id).value, 10);
+      if (!(n >= k.min && n <= 999)) { toast(k.what); $(k.id).value = state.status ? state.status[k.field] : k.fallback; return; }
+      await act("set", {option: k.option, value: String(n)});
+      $(k.id + "Saved").classList.add("on"); setTimeout(() => $(k.id + "Saved").classList.remove("on"), 1600);
+    }, 700);
+  };
+  const bump = by => { const n = parseInt($(k.id).value, 10); $(k.id).value = Math.min(999, Math.max(k.min, (isNaN(n) ? k.fallback : n) + by)); changed(); };
+  $(k.id + "Up").onclick = () => bump(1); $(k.id + "Down").onclick = () => bump(-1);
+  $(k.id).oninput = changed;
 }
 // Main PC: the one every other PC takes its settings from.
 function showMain(st, ready) {
@@ -656,9 +673,6 @@ function showMain(st, ready) {
     "This PC and your others take their settings from " + st.main + ". Changes made here aren't shared";
 }
 $("mainPC").onchange = () => { const v = $("mainPC").value; $("mainPC").blur(); act("set", {option: "main", value: v || "none"}); };
-function bump(by) { const n = (parseInt($("keep").value, 10) || 7) + by; $("keep").value = Math.min(999, Math.max(1, n)); keepChanged(); }
-$("keepUp").onclick = () => bump(1); $("keepDown").onclick = () => bump(-1);
-$("keep").oninput = keepChanged;
 
 // ---- tabs
 function showTab(name) {
@@ -733,7 +747,8 @@ $("restore").onclick = async () => {
     const data = await api("/api/backups");
     $("restoreIntro").textContent = "Pick the backup to put on this PC. It is restored into " + data.into +
       ". This PC's current settings are saved first, so you can undo it.";
-    const groups = [["Backups", data.backups.filter(b => !b.undo)], ["Undo an earlier restore", data.backups.filter(b => b.undo)]];
+    const groups = [["Backups", data.backups.filter(b => !b.undo && !b.local)], ["Kept on this PC only", data.backups.filter(b => b.local)],
+      ["Undo an earlier restore", data.backups.filter(b => b.undo)]];
     const nodes = [];
     for (const [title, items] of groups) {
       if (!items.length) continue;
@@ -742,7 +757,7 @@ $("restore").onclick = async () => {
       items.forEach((b, index) => {
         const radio = el("input", {type: "radio", name: "backup", value: b.path});
         const title = el("b", {textContent: b.when});
-        if (!b.undo && index === 0) title.append(el("span", {className: "tag", textContent: "Newest"}));
+        if (!b.undo && !b.local && index === 0) title.append(el("span", {className: "tag", textContent: "Newest"}));
         const sub = el("small", {});
         if (b.undo) sub.append("This PC's settings from before a restore, " + b.age + " · " + b.files + " files · " + b.size);
         else sub.append(el("span", {className: "pc", textContent: b.pc + (b.main ? " (main PC)" : "")}), "  " + b.age + " · " + b.files + " files · " + b.size);

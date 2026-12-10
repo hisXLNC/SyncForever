@@ -492,6 +492,7 @@ func All() []Check {
 	syncing, choice, custom, nas := "Syncing between PCs", "Choosing what to sync", "Folders in other places", "NAS"
 	shared := "A PC several people play on"
 	mainPC := "A main PC"
+	copies := "Copies kept on the PC"
 	return []Check{
 		{shared, "only my account's settings are brought in", onlyMyAccountIsBroughtIn},
 		{shared, "other people playing makes no backup", otherPeoplePlayingMakesNoBackup},
@@ -509,6 +510,10 @@ func All() []Check {
 		{mainPC, "an unknown main PC is refused", choosingAnUnknownMainPCIsRefused},
 		{mainPC, "renaming the main PC keeps it the main PC", renamingTheMainPCKeepsIt},
 		{mainPC, "a main PC works through a NAS", aMainPCThroughANAS},
+		{copies, "no copies are kept on the PC unless asked", noCopiesOnThePCUnlessAsked},
+		{copies, "the cloud and the PC each keep their own number of backups", theCloudAndThePCKeepTheirOwnNumber},
+		{copies, "fewer copies on the PC removes the oldest", fewerCopiesOnThePCRemovesTheOldest},
+		{copies, "saving Settings keeps the number on the PC", savingSettingsKeepsTheNumberOnThePC},
 		{running, "every command refuses while the game runs", everyCommandRefusesWhileGameRuns},
 		{running, "refuses when it cannot tell whether the game runs", refusesWhenItCannotTell},
 		{running, "there is no override", thereIsNoOverride},

@@ -39,7 +39,8 @@ Start it without a command to open the window. Commands:
   set        choose what to sync:  set addon-settings|game-settings|graphics|sound|addon-files on|off
              on a PC several people play on:  set account <your WoW account>  (or: set account everyone)
              one PC all the others take their settings from:  set main this  (or a PC's name, or: set main none)
-  keep       how many backups to keep:  keep 14
+  keep       how many backups to keep in the cloud, for every PC:  keep 3
+             and on this PC too, apart from the cloud:  set keep-local 7  (0 keeps none)
   setup      set up this PC from the terminal (setup --help lists the choices)
   selftest   check that SyncForever works on this PC, without touching the game
   version    show the version
@@ -116,7 +117,8 @@ func setup(app *core.App, args []string) error {
 	name := fs.String("name", "", "name for this PC")
 	auto := fs.Bool("auto", false, "find the game folder and a cloud drive folder automatically instead of asking")
 	noAddon := fs.Bool("no-addon", false, "don't install the in-game addon")
-	keep := fs.Int("keep", 0, "how many backups to keep (default 7)")
+	keep := fs.Int("keep", 0, "how many backups to keep in the cloud, for every PC (default 7)")
+	keepLocal := fs.Int("keep-local", -1, "how many of this PC's own backups to also keep on this PC (0 for none, the default)")
 	graphics := fs.String("graphics", "", "on|off: also sync graphics settings (resolution, quality, display)")
 	sound := fs.String("sound", "", "on|off: also sync sound settings (volume levels, sound options)")
 	addons := fs.String("addons", "", "on|off: also sync the addons themselves")
@@ -137,6 +139,9 @@ func setup(app *core.App, args []string) error {
 	old := app.LoadConfig()
 	in := core.Setup{Wow: *wow, Cloud: *cloud, PCName: *name, Storage: "folder", NoAddon: *noAddon, Keep: *keep,
 		WtfDir: *wtfDir, AddonsDir: *addonsDir, Account: *account, Switches: map[string]bool{}}
+	if given["keep-local"] {
+		in.LocalKeep = keepLocal
+	}
 	for key, value := range map[string]string{"include_graphics": *graphics, "include_sound": *sound, "include_addons": *addons,
 		"include_addon_settings": *addonSettings, "include_game_settings": *gameSettings} {
 		flagValue, err := onOff(value)
@@ -329,7 +334,7 @@ func run(args []string) error {
 	switch command {
 	case "set":
 		if len(rest) != 2 {
-			return &core.SyncError{Msg: "Use:  set <" + strings.Join(core.OptionNames, " | ") + "> on|off   or   set keep <number>" +
+			return &core.SyncError{Msg: "Use:  set <" + strings.Join(core.OptionNames, " | ") + "> on|off   or   set keep <number>   or   set keep-local <number>" +
 				"   or   set account <your WoW account>|everyone   or   set main this|<PC name>|none"}
 		}
 		a.Option, a.Value = rest[0], rest[1]

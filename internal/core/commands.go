@@ -301,6 +301,7 @@ type BackupInfo struct {
 	Files int      `json:"files"`
 	Undo  bool     `json:"undo"`
 	Main  bool     `json:"main"`  // made by the main PC
+	Local bool     `json:"local"` // a copy kept on this PC that is no longer in the cloud
 	Parts []string `json:"parts"` // what it holds that is switched on here, by 'set' name
 }
 
@@ -327,6 +328,29 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 		list = append(list, BackupInfo{Path: snaps[i], When: LongWhen(m.Time), Age: HumanAge(m.Time), PC: m.PC,
 			Size: size, Files: m.Files, Parts: s.partsHere(m), Main: isMain,
 			Label: fmt.Sprintf("%s  -  %s, from %s, %s", LongWhen(m.Time), HumanAge(m.Time), from, size)})
+	}
+	inCloud := map[string]bool{}
+	for _, snap := range s.ListSnapshots() {
+		inCloud[filepath.Base(snap)] = true
+	}
+	if s.remote != nil {
+		for name := range s.remote.names {
+			inCloud[name] = true
+		}
+	}
+	copies := s.LocalCopyList()
+	for i := len(copies) - 1; i >= 0; i-- {
+		if inCloud[filepath.Base(copies[i])] {
+			continue // the same backup is in the list already
+		}
+		m, err := ReadManifest(copies[i])
+		if err != nil {
+			continue
+		}
+		info, _ := os.Stat(copies[i])
+		list = append(list, BackupInfo{Path: copies[i], When: LongWhen(m.Time), Age: HumanAge(m.Time), PC: m.PC,
+			Size: HumanSize(info.Size()), Files: m.Files, Local: true, Parts: s.partsHere(m),
+			Label: fmt.Sprintf("%s  -  %s, kept on this PC only, %s", LongWhen(m.Time), HumanAge(m.Time), HumanSize(info.Size()))})
 	}
 	undo := s.LocalBackupList()
 	for i := len(undo) - 1; i >= 0; i-- {
@@ -519,7 +543,7 @@ func (s *Session) RestoreFrom(path string) error {
 		return err
 	}
 	known := false
-	for _, candidate := range append(s.ListSnapshots(), s.LocalBackupList()...) {
+	for _, candidate := range append(append(s.ListSnapshots(), s.LocalBackupList()...), s.LocalCopyList()...) {
 		known = known || candidate == path
 	}
 	if !known {
@@ -558,7 +582,24 @@ func (s *Session) List() error {
 		s.say("%s  %-20s %5d files  %10s", WhenText(m.Time), m.PC, m.Files, HumanSize(info.Size()))
 	}
 	s.say("%d backups, %s in total (keeping the newest %d).", len(snaps), HumanSize(total), s.Opt.Keep)
+	s.sayLocalCopies()
 	return nil
+}
+
+// sayLocalCopies tells how many of its own backups this PC keeps on itself.
+func (s *Session) sayLocalCopies() {
+	copies := s.LocalCopyList()
+	if s.Cfg.LocalKeep < 1 && len(copies) == 0 {
+		s.say("Copies on this PC: none (set keep-local 7 keeps the newest 7 of this PC's backups here too).")
+		return
+	}
+	var total int64
+	for _, c := range copies {
+		if info, err := os.Stat(c); err == nil {
+			total += info.Size()
+		}
+	}
+	s.say("Copies on this PC: %d, %s (keeping the newest %d) in %s", len(copies), HumanSize(total), s.Cfg.LocalKeep, s.LocalCopies())
 }
 
 // Status is a summary of where things stand.
@@ -566,6 +607,8 @@ type Status struct {
 	Files        int      `json:"files"`
 	Bytes        int64    `json:"bytes"`
 	Backups      int      `json:"backups"`
+	LocalCopies  int      `json:"local_copies"` // this PC's own copies of its backups
+	LocalKeep    int      `json:"local_keep"`
 	LatestPC     string   `json:"latest_pc"`
 	LatestTime   int64    `json:"latest_time"`
 	LocalChanged bool     `json:"local_changed"`
@@ -585,6 +628,7 @@ func (s *Session) Status() (Status, error) {
 	}
 	files := now.files
 	out := Status{Files: len(files), Backups: s.snapshotCount(), GameRunning: s.GameRunning(s.Cfg.WowDir),
+		LocalCopies: len(s.LocalCopyList()), LocalKeep: s.Cfg.LocalKeep,
 		Account: s.Cfg.Account, Main: s.Opt.Main, IsMain: s.IsMain(), PCs: s.KnownPCs()}
 	for _, path := range files {
 		if info, err := os.Stat(path); err == nil {
@@ -659,6 +703,7 @@ func (s *Session) PrintStatus() error {
 	} else {
 		s.say("Newest backup: none yet")
 	}
+	s.sayLocalCopies()
 	s.say("Unsynced changes on this PC: %s", yesNo(st.LocalChanged))
 	s.say("Newer backup waiting: %s", yesNo(st.CloudChanged))
 	s.say("Game running: %s", yesNo(st.GameRunning))
@@ -699,6 +744,16 @@ func (s *Session) Set(name, value string) error {
 	}
 	if strings.EqualFold(name, "main") {
 		return s.SetMain(value)
+	}
+	switch strings.ToLower(name) {
+	case "keep-local", "local-keep", "keeplocal", "local":
+		count, err := strconv.Atoi(strings.TrimSpace(value))
+		if err != nil {
+			return errf("Use a number, e.g.  set keep-local 7  (0 keeps none)")
+		}
+		return s.SetLocalKeep(count)
+	case "keep-cloud", "cloud-keep", "cloud":
+		name = "keep"
 	}
 	name, value = strings.ToLower(name), strings.ToLower(value)
 	if alias, ok := optionAliases[name]; ok {
@@ -846,6 +901,34 @@ func (s *Session) SetMain(name string) error {
 	return nil
 }
 
+// SetLocalKeep sets how many of its own backups this PC also keeps on itself. It's this PC's
+// own choice; 0 keeps none, and removes the copies already kept.
+func (s *Session) SetLocalKeep(count int) error {
+	if count < 0 || count > 999 {
+		return errf("Keep between 0 and 999 copies on this PC.")
+	}
+	s.Cfg.LocalKeep = count
+	if err := writeJSON(s.ConfigFile(), s.Cfg); err != nil {
+		return err
+	}
+	copies := s.LocalCopyList()
+	removed := 0
+	for len(copies)-removed > count {
+		os.Remove(copies[removed])
+		removed++
+	}
+	if count == 0 {
+		s.say("No copies of the backups are kept on this PC now; they are only in %s.", s.StorageLabel())
+	} else {
+		s.say("Keeping the newest %d of this PC's backups on this PC too, in %s", count, s.LocalCopies())
+		s.say("They start with this PC's next backup. The number kept in the cloud is separate (set keep).")
+	}
+	if removed > 0 {
+		s.say("Removed %d older copies from this PC.", removed)
+	}
+	return nil
+}
+
 // SetKeep sets how many backups are kept.
 func (s *Session) SetKeep(count int) error {
 	if count < 1 {
@@ -858,7 +941,7 @@ func (s *Session) SetKeep(count int) error {
 	if !s.usesWebDAV() { // on a NAS, the upload step removes the extra ones
 		prune(s.SnapshotDir(), count, s.latestSnapshot())
 	}
-	s.say("Keeping the newest %d backups.", count)
+	s.say("Keeping the newest %d backups in %s (for every PC).", count, s.StorageLabel())
 	return nil
 }
 
@@ -1015,6 +1098,7 @@ type Setup struct {
 	WtfDir, AddonsDir  string          // empty for the standard folders
 	Account            string          // sync only this WoW account; empty for the whole settings folder
 	Keep               int             // 0 leaves it as it is
+	LocalKeep          *int            // copies of its own backups this PC keeps on itself; nil leaves it as it is
 	Switches           map[string]bool // by stored name (include_...); missing ones are left as they are
 	NoAddon            bool
 }
@@ -1074,6 +1158,14 @@ func (a *App) SaveSetup(in Setup) (*Session, bool, error) {
 		opt.Keep = in.Keep
 	}
 	opt = optionsFromMap(in.Switches, opt)
+	if in.LocalKeep != nil {
+		if *in.LocalKeep < 0 || *in.LocalKeep > 999 {
+			return nil, false, errf("Keep between 0 and 999 copies on this PC.")
+		}
+		s.Cfg.LocalKeep = *in.LocalKeep
+	} else if old := a.LoadConfig(); old != nil {
+		s.Cfg.LocalKeep = old.LocalKeep
+	}
 	if old := a.LoadConfig(); old != nil && samePC(opt.Main, old.PCName) && !samePC(old.PCName, s.Cfg.PCName) {
 		opt.Main = s.Cfg.PCName // the main PC was renamed; it stays the main PC
 	}
