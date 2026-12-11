@@ -93,7 +93,7 @@ func (s *Server) showTray() {
 	}
 	tray, err := startTray(s.trayStatus(), s.openWindow, func() {
 		s.autoSync("Syncing...")
-	}, s.quit)
+	}, s.checkUpdatesFromIcon, s.quit)
 	if err != nil {
 		s.say("Couldn't put SyncForever's icon by the clock (%v). It still backs up when the game closes.", err)
 		return

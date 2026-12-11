@@ -82,9 +82,10 @@ const (
 	tpmBottomAlign = 0x0020
 	smCxSmIcon     = 49
 
-	menuOpen = 1
-	menuSync = 2
-	menuQuit = 3
+	menuOpen    = 1
+	menuSync    = 2
+	menuQuit    = 3
+	menuUpdates = 4
 
 	hkeyCurrentUser = 0x80000001
 	keySetValue     = 0x0002
@@ -151,6 +152,7 @@ type winTray struct {
 	recreated uint32 // the message Explorer sends after it restarts
 	onOpen    func()
 	onSync    func()
+	onUpdates func()
 	onQuit    func()
 }
 
@@ -248,6 +250,7 @@ func (t *winTray) showMenu() {
 	}
 	add(mfString, menuOpen, "Open SyncForever")
 	add(mfString, menuSync, "Sync now")
+	add(mfString, menuUpdates, "Check for updates")
 	add(mfSeparator, 0, "")
 	add(mfString, menuQuit, "Quit SyncForever")
 	procSetMenuDefaultItem.Call(menu, menuOpen, 0)
@@ -262,6 +265,8 @@ func (t *winTray) showMenu() {
 		go t.onOpen()
 	case menuSync:
 		go t.onSync()
+	case menuUpdates:
+		go t.onUpdates()
 	case menuQuit:
 		go t.onQuit()
 	}
@@ -298,8 +303,8 @@ var registerClass sync.Once
 var windowProc = syscall.NewCallback(trayWindowProc)
 
 // startTray shows the icon. Its menu calls the given functions.
-func startTray(status string, onOpen, onSync, onQuit func()) (trayIcon, error) {
-	t := &winTray{status: status, tip: "SyncForever: " + status, onOpen: onOpen, onSync: onSync, onQuit: onQuit}
+func startTray(status string, onOpen, onSync, onUpdates, onQuit func()) (trayIcon, error) {
+	t := &winTray{status: status, tip: "SyncForever: " + status, onOpen: onOpen, onSync: onSync, onUpdates: onUpdates, onQuit: onQuit}
 	ready := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread() // a window's messages arrive on the thread that made it

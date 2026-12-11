@@ -68,6 +68,8 @@ After picking a backup, SyncForever compares it with this PC and shows what a re
 
 SyncForever checks for a new version when it starts and a few times a day. With the window open, a banner offers **Update now**. Running only by the clock, it updates itself while the game is closed. It downloads the new version from this project's GitHub releases, checks it against the release's checksums, and swaps it in. Your settings and backups are not touched.
 
+To check straight away, press **Check for updates** at the bottom of the window, or right-click the icon by the clock and choose **Check for updates**. It tells you whether you have the newest version, whether a new one is ready to install, or whether one is still being prepared on GitHub.
+
 On a new PC, do the setup, then press **Sync now**. If the PC already has settings of its own, you're asked which side to keep.
 
 ## Using your own NAS or private cloud

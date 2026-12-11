@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"strconv"
 	"time"
 
+	"github.com/hisXLNC/SyncForever/internal/core"
 	"github.com/hisXLNC/SyncForever/internal/update"
 )
 
@@ -42,6 +44,72 @@ func (s *Server) checkForUpdate() {
 		tray.Notify("SyncForever "+found.Version+" is available", "Open SyncForever and press Update.", false)
 	}
 }
+
+// checkUpdatesNow looks for a newer version because the player asked in the window, and says
+// what it found.
+func (s *Server) checkUpdatesNow() error {
+	message, _, err := s.lookForUpdates()
+	if err != nil {
+		return err
+	}
+	s.say("%s", message)
+	return nil
+}
+
+// checkUpdatesFromIcon is the same, asked from the icon by the clock: the answer pops up there.
+func (s *Server) checkUpdatesFromIcon() {
+	message, found, err := s.lookForUpdates()
+	s.mu.Lock()
+	tray := s.tray
+	s.mu.Unlock()
+	if err != nil {
+		message = err.Error()
+	} else {
+		s.say("%s", message)
+	}
+	if tray == nil {
+		return
+	}
+	switch {
+	case err != nil:
+		tray.Notify("Couldn't check for updates", message, true)
+	case found:
+		tray.Notify("A new SyncForever is available", "Click here to open SyncForever, then press Update now.", false)
+	default:
+		tray.Notify("SyncForever", message, false)
+	}
+}
+
+// lookForUpdates checks GitHub for a newer version and words the answer for the player.
+func (s *Server) lookForUpdates() (message string, found bool, err error) {
+	if !update.Numbered(s.Version) {
+		return fmt.Sprintf("This is a test build (%s), so it doesn't update itself. Releases are at %s", s.Version, releasesPage), false, nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", false, err
+	}
+	release, pending, err := update.CheckAll(s.Version, exe)
+	if err != nil {
+		return "", false, &core.SyncError{Msg: "Couldn't check for updates (" + err.Error() + "). Check the internet connection and try again."}
+	}
+	s.mu.Lock()
+	s.update = release
+	s.mu.Unlock()
+	switch {
+	case release != nil && pending != "":
+		return fmt.Sprintf("SyncForever %s is available (you have %s). Press Update now at the top to install it. %s is on its way too.",
+			release.Version, s.Version, pending), true, nil
+	case release != nil:
+		return fmt.Sprintf("SyncForever %s is available (you have %s). Press Update now at the top to install it.", release.Version, s.Version), true, nil
+	case pending != "":
+		return fmt.Sprintf("SyncForever %s is on its way: GitHub is still preparing the download. Check again in a few minutes.", pending), false, nil
+	}
+	return fmt.Sprintf("You have the newest version, %s.", s.Version), false, nil
+}
+
+// releasesPage lists every version, for downloading one by hand.
+const releasesPage = "https://github.com/hisXLNC/SyncForever/releases"
 
 func (s *Server) windowsOpen() int {
 	s.mu.Lock()

@@ -58,7 +58,7 @@ func TestTrayIcon(t *testing.T) {
 	if loadTrayIcon() == 0 {
 		t.Fatal("the icon couldn't be made from the embedded picture")
 	}
-	tray, err := startTray("testing", func() {}, func() {}, func() {})
+	tray, err := startTray("testing", func() {}, func() {}, func() {}, func() {})
 	if err != nil {
 		t.Skipf("no taskbar to show the icon on here: %v", err)
 	}

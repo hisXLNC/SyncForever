@@ -378,6 +378,7 @@ footer{font-size:12px}
 
   <footer>
     <span id="version"></span>
+    <button class="link" id="checkUpdates"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span>Check for updates</span></button>
     <button class="link" id="selftest"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span>Check that SyncForever works on this PC</span></button>
   </footer>
 </main>
@@ -600,7 +601,7 @@ function render() {
   else if (s.game) { $("playText").textContent = "Back up when I quit"; setIcon(play.querySelector("svg"), "game"); play.dataset.action = "watch"; play.disabled = !ready; }
   else { $("playText").textContent = "Sync & Play"; setIcon(play.querySelector("svg"), "play"); play.dataset.action = "play"; play.disabled = !ready; }
   $("sync").disabled = $("restore").disabled = !ready || s.game;
-  $("refresh").disabled = !ready; $("selftest").disabled = s.busy; $("openSettings").disabled = s.busy;
+  $("refresh").disabled = !ready; $("selftest").disabled = $("checkUpdates").disabled = s.busy; $("openSettings").disabled = s.busy;
   $("openBackups").disabled = $("openGame").disabled = !s.configured;
   const shared = {graphics: true, sound: true, "addon-files": true};
   for (const box of document.querySelectorAll("[data-opt]")) {
@@ -652,13 +653,14 @@ $("play").onclick = () => act($("play").dataset.action);
 $("sync").onclick = () => act("sync");
 $("refresh").onclick = () => act("refresh");
 $("selftest").onclick = () => act("selftest");
+$("checkUpdates").onclick = () => { act("checkupdate"); showTab("activity"); };
 for (const o of document.querySelectorAll(".opt")) o.dataset.title = o.title;
 for (const box of document.querySelectorAll("[data-opt]"))
   box.onchange = () => act("set", {option: box.dataset.opt, value: box.checked ? "on" : "off"});
 // Activity log: one line per message, with the time it arrived.
 function lineKind(text) {
   if (/^(ok|skipped) /.test(text) || /^\s/.test(text)) return "dim";
-  if (/^(Backed up|Restored|Already up to date|Self-test passed|Settings saved|Installed|Keeping the newest|Game is running|Game closed|Updated to|SyncForever now runs)/.test(text)) return "ok";
+  if (/^(Backed up|Restored|Already up to date|You have the newest version|Self-test passed|Settings saved|Installed|Keeping the newest|Game is running|Game closed|Updated to|SyncForever now runs)/.test(text)) return "ok";
   if (/(FAILED|isn't|doesn't|Couldn't|can't|Can't|missing|rejected|refus|damaged|didn't|not allowed|Nothing was|Stopped|Cancelled|running \()/.test(text)) return "bad";
   return "";
 }

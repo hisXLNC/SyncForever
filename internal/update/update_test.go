@@ -68,6 +68,15 @@ func TestCheckAndInstall(t *testing.T) {
 	if r, err := Check("v0.9.4", exe); err != nil || r != nil {
 		t.Fatalf("the newest version found an update: %v %v", r, err)
 	}
+	if r, pending, err := CheckAll("v0.9.4", exe); err != nil || r != nil || pending != "v0.9.5" {
+		t.Fatalf("expected v0.9.5 to be reported as not ready yet, got %+v %q %v", r, pending, err)
+	}
+	if r, pending, err := CheckAll("v0.9.2", exe); err != nil || r == nil || r.Version != "v0.9.4" || pending != "v0.9.5" {
+		t.Fatalf("expected v0.9.4 now and v0.9.5 not ready yet, got %+v %q %v", r, pending, err)
+	}
+	if !Numbered("v0.9.4") || Numbered("dev") {
+		t.Fatal("Numbered can't tell a release from a test build")
+	}
 	r, err := Check("v0.9.2", exe)
 	if err != nil || r == nil || r.Version != "v0.9.4" {
 		t.Fatalf("expected v0.9.4 (v0.9.5 has no download yet, drafts don't count), got %+v %v", r, err)

@@ -107,23 +107,35 @@ func get(url string) (*http.Response, error) {
 	return resp, nil
 }
 
+// Numbered reports whether a version is a numbered release, as opposed to a test build.
+func Numbered(version string) bool {
+	_, ok := parse(version)
+	return ok
+}
+
 // Check returns the newest release that is newer than current and has a download for this PC,
 // or nil when this is the newest. Versions that aren't numbered (test builds) never update.
 func Check(current, exe string) (*Release, error) {
+	best, _, err := CheckAll(current, exe)
+	return best, err
+}
+
+// CheckAll is Check that also names a newer release whose download isn't ready yet (GitHub
+// is still building it), if that is newer than the one returned.
+func CheckAll(current, exe string) (best *Release, pending string, err error) {
 	if _, ok := parse(current); !ok {
-		return nil, nil
+		return nil, "", nil
 	}
 	resp, err := get(API)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer resp.Body.Close()
 	var list []ghRelease
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 4<<20)).Decode(&list); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	want := AssetName(exe)
-	var best *Release
 	for _, r := range list {
 		if r.Draft || !Newer(r.Tag, current) || (best != nil && !Newer(r.Tag, best.Version)) {
 			continue
@@ -137,11 +149,16 @@ func Check(current, exe string) (*Release, error) {
 				found.sums = a.URL
 			}
 		}
-		if found.asset != "" && found.sums != "" { // still building, or nothing for this PC
+		if found.asset != "" && found.sums != "" {
 			best = found
+		} else if !r.Draft && Newer(r.Tag, current) && (pending == "" || Newer(r.Tag, pending)) {
+			pending = r.Tag // still building, or nothing for this PC
 		}
 	}
-	return best, nil
+	if best != nil && pending != "" && !Newer(pending, best.Version) {
+		pending = ""
+	}
+	return best, pending, nil
 }
 
 func expectedSum(r *Release) (string, error) {

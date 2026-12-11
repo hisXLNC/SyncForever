@@ -301,6 +301,8 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 		s.App.CancelWait()
 	case "update":
 		started = s.installUpdate()
+	case "checkupdate":
+		started = s.start("Checking for updates...", false, s.checkUpdatesNow)
 	case "background":
 		if !backgroundSupported() {
 			s.fail(w, 400, "Running in the background is only available on Windows so far.")
