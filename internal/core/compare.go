@@ -36,11 +36,25 @@ func addonOf(arc string) string {
 	return ""
 }
 
-// CompareWith reports, per part (by 'set' name), how a backup differs from this PC's settings.
-// It reads only; nothing is changed. Parts switched off here or absent from the backup are left out.
-func (s *Session) CompareWith(snapshot string) (map[string]*PartDiff, error) {
+// AddonDiff is one addon a restore can bring back, with its modules, and whether restoring it
+// would change anything on this PC.
+type AddonDiff struct {
+	Name    string   `json:"name"`
+	Members []string `json:"members"` // the folders and settings files it covers
+	Changed bool     `json:"changed"`
+}
+
+// Comparison says how a backup differs from this PC: per part (by 'set' name), and per addon.
+type Comparison struct {
+	Parts  map[string]*PartDiff `json:"parts"`
+	Addons []AddonDiff          `json:"addons"` // every addon the backup has, or a restore would remove
+}
+
+// CompareWith reports how a backup differs from this PC's settings. It reads only; nothing is
+// changed. Parts switched off here or absent from the backup are left out.
+func (s *Session) CompareWith(snapshot string) (*Comparison, error) {
 	known := false
-	for _, candidate := range append(s.ListSnapshots(), s.LocalBackupList()...) {
+	for _, candidate := range append(append(s.ListSnapshots(), s.LocalBackupList()...), s.LocalCopyList()...) {
 		known = known || candidate == snapshot
 	}
 	if !known {
@@ -62,6 +76,11 @@ func (s *Session) CompareWith(snapshot string) (map[string]*PartDiff, error) {
 	}
 	out := map[string]*PartDiff{}
 	names := map[string]map[string]bool{}
+	addons := map[string]bool{} // every addon concerned: in the backup, or removed by a restore
+	addonPart := func(arc string) bool {
+		part := partOf(Category(arc))
+		return out[part] != nil && (part == "addon-settings" || part == "addon-files")
+	}
 	for _, part := range s.partsHere(manifest) {
 		out[part] = &PartDiff{Names: []string{}}
 		names[part] = map[string]bool{}
@@ -86,6 +105,9 @@ func (s *Session) CompareWith(snapshot string) (map[string]*PartDiff, error) {
 			continue
 		}
 		inBackup[f.Name] = true
+		if name := addonOf(f.Name); name != "" && addonPart(f.Name) {
+			addons[name] = true
+		}
 		local, ok := current[f.Name]
 		if !ok {
 			note(f.Name)
@@ -99,6 +121,9 @@ func (s *Session) CompareWith(snapshot string) (map[string]*PartDiff, error) {
 	for arc := range current {
 		if !inBackup[arc] && (manifest.Account == "" || inAccount(arc, manifest.Account)) && !leftOutAddon(arc, manifest.Addons) {
 			note(arc) // a restore would remove it
+			if name := addonOf(arc); name != "" && addonPart(arc) {
+				addons[name] = true
+			}
 		}
 	}
 	// Graphics and sound are lines in Config.wtf, compared one by one.
@@ -135,11 +160,25 @@ func (s *Session) CompareWith(snapshot string) (map[string]*PartDiff, error) {
 			}
 		}
 	}
+	changed := map[string]bool{}
 	for part, set := range names {
 		for name := range set {
 			out[part].Names = append(out[part].Names, name)
+			changed[strings.ToLower(name)] = true
 		}
 		sort.Strings(out[part].Names)
 	}
-	return out, nil
+	list := make([]string, 0, len(addons))
+	for name := range addons {
+		list = append(list, name)
+	}
+	result := &Comparison{Parts: out, Addons: []AddonDiff{}}
+	for _, family := range AddonFamilies(list) {
+		diff := AddonDiff{Name: family.Name, Members: family.Members}
+		for _, member := range family.Members {
+			diff.Changed = diff.Changed || changed[strings.ToLower(member)]
+		}
+		result.Addons = append(result.Addons, diff)
+	}
+	return result, nil
 }

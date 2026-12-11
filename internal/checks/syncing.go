@@ -495,6 +495,7 @@ func All() []Check {
 	copies := "Copies kept on the PC"
 	second := "A second place for backups"
 	addons := "Only some addons"
+	every := "How often a backup is kept"
 	return []Check{
 		{shared, "only my account's settings are brought in", onlyMyAccountIsBroughtIn},
 		{shared, "other people playing makes no backup", otherPeoplePlayingMakesNoBackup},
@@ -525,6 +526,10 @@ func All() []Check {
 		{addons, "addons a backup was made without are never removed", addonsLeftOutOfABackupAreNeverRemoved},
 		{addons, "modules come with their addon", modulesComeWithTheirAddon},
 		{addons, "choosing addons keeps the PCs in step", choosingAddonsKeepsPCsInStep},
+		{every, "one a day keeps each PC's newest of the day, and syncing still happens right away", onePerDayKeepsEachPCsNewestOfTheDay},
+		{every, "every sync keeps every backup, and choosing tidies at once", everySyncKeepsEveryBackup},
+		{every, "one a day applies on the PC and in the second place too", onePerDayAppliesOnThePCAndTheSecondPlaceToo},
+		{every, "one a day reaches the NAS", onePerDayReachesTheNAS},
 		{running, "every command refuses while the game runs", everyCommandRefusesWhileGameRuns},
 		{running, "refuses when it cannot tell whether the game runs", refusesWhenItCannotTell},
 		{running, "there is no override", thereIsNoOverride},
@@ -558,6 +563,9 @@ func All() []Check {
 		{restore, "only the chosen parts are restored", restoreOnlySomeParts},
 		{restore, "undo after restoring only some parts", undoAfterRestoringSomeParts},
 		{restore, "parts that can't be restored are refused", partsThatCantBeRestoredAreRefused},
+		{restore, "only the chosen addons are restored", restoreOnlySomeAddons},
+		{restore, "comparing lists each addon and whether it differs", comparingListsTheAddons},
+		{restore, "addons that aren't synced can't be restored", addonsThatArentSyncedCantBeRestored},
 		{restore, "current settings are saved first and undo brings them back", undoBringsSettingsBack},
 		{restore, "an interrupted restore can be undone completely", interruptedRestoreCanBeUndone},
 		{restore, "restoring an older backup sticks", restoringAnOlderBackupSticks},

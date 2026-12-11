@@ -162,6 +162,9 @@ type Options struct {
 	// Main is the PC every other PC takes its settings from. Empty means no main PC: changes
 	// made on any PC reach the others.
 	Main string
+	// Every is how often a backup is kept: "" for every sync, or "hour", "day" or "week", when a
+	// later backup from the same PC in the same period replaces the earlier one.
+	Every string
 }
 
 // The switches, by the name used with the 'set' command, in display order.
@@ -252,6 +255,11 @@ func loadOptions(path string) (Options, bool) {
 			if key == "main_pc" {
 				opt.Main = strings.TrimSpace(v)
 			}
+			if key == "backup_every" {
+				if every, err := CheckEvery(v); err == nil {
+					opt.Every = every
+				}
+			}
 		case []any:
 			if key == "addons_only" {
 				var names []string
@@ -279,6 +287,9 @@ func saveOptions(path string, o Options) error {
 	}
 	if len(o.Addons) > 0 {
 		out["addons_only"] = o.Addons
+	}
+	if o.Every != "" {
+		out["backup_every"] = o.Every
 	}
 	return writeJSON(path, out)
 }

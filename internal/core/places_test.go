@@ -1,6 +1,7 @@
 package core
 
 import (
+	"strings"
 	"testing"
 	"time"
 )
@@ -44,5 +45,28 @@ func TestShortWhen(t *testing.T) {
 		if got := ShortWhen(c.at.Unix(), now); got != c.want {
 			t.Errorf("ShortWhen(%v) = %q, want %q", c.at, got, c.want)
 		}
+	}
+}
+
+func TestReplaced(t *testing.T) {
+	names := []string{
+		"20261209-230000_A.zip", "20261210-090000_A.zip", "20261210-093000_A.zip", "20261210-213000_A.zip",
+		"20261210-120000_B.zip", "20261211-080000_A.zip",
+	}
+	for _, c := range []struct {
+		every, want string
+	}{
+		{"", ""},
+		{"hour", "20261210-090000_A.zip"},
+		{"day", "20261210-090000_A.zip 20261210-093000_A.zip"},
+		// 9 Dec (Wednesday) to 11 Dec (Friday) is one week.
+		{"week", "20261209-230000_A.zip 20261210-090000_A.zip 20261210-093000_A.zip 20261210-213000_A.zip"},
+	} {
+		if got := strings.Join(replaced(names, c.every), " "); got != c.want {
+			t.Errorf("replaced(%q) = %q, want %q", c.every, got, c.want)
+		}
+	}
+	if got := periodOf("20261231-100000_A.zip", "week"); got != "2026w53" {
+		t.Errorf("31 Dec 2026 is in week %s", got)
 	}
 }

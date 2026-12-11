@@ -257,8 +257,8 @@ button.x:hover:not(:disabled){color:var(--ink);background:var(--raised)}
 .part{display:inline-flex;align-items:center;gap:var(--sp-3);min-height:var(--h);padding:0 var(--sp-5);border:1px solid var(--line2);border-radius:var(--r-pill);cursor:pointer;
   background:var(--field);user-select:none}
 .part input{accent-color:var(--accent);margin:0}
-.part em{font-style:normal;font-size:var(--t-xs);color:var(--faint)}
-.part em.diff{color:var(--accent)}
+.part em,.item em{font-style:normal;font-weight:400;font-size:var(--t-xs);color:var(--faint)}
+.part em.diff,.item em.diff{color:var(--accent)}
 #partDiff,.parts small{display:block;color:var(--muted);font-size:var(--t-s);margin-top:var(--sp-3);overflow-wrap:anywhere}
 .choice{display:flex;width:100%;justify-content:flex-start;text-align:left;margin-top:var(--sp-3);padding:var(--sp-4) var(--sp-6)}
 .path{background:var(--field);border:1px solid var(--line);border-radius:var(--r-m);padding:var(--sp-3) var(--sp-5);overflow-wrap:anywhere}
@@ -361,6 +361,10 @@ button.x:hover:not(:disabled){color:var(--ink);background:var(--raised)}
     <div class="keeprow">
         <div class="grow"><b>Which addons</b><small class="hint" id="addonsHint">All of them</small></div>
         <button class="small" id="chooseAddons">Choose...</button>
+      </div>
+    <div class="keeprow">
+        <div class="grow"><b>How often a backup is kept</b><small class="hint" id="everyHint">Each sync makes its own backup</small></div>
+        <select id="every" aria-label="How often a backup is kept"><option value="">Every sync</option><option value="hour">One per hour</option><option value="day">One per day</option><option value="week">One per week</option></select>
       </div>
     <div class="keeprow">
         <div class="grow"><b>Backups kept in the cloud<span class="saved" id="keepSaved">Saved</span></b><small class="hint">For every PC. Older ones are removed automatically</small></div>
@@ -492,6 +496,11 @@ button.x:hover:not(:disabled){color:var(--ink);background:var(--raised)}
     <div class="group">What to restore</div>
     <div class="chips" id="partChips"></div>
     <div id="partDiff"></div>
+    <div id="restoreAddons" hidden>
+      <div class="group">Addons</div>
+      <div class="row spaced below"><input type="text" id="raSearch" spellcheck="false" placeholder="Find an addon" aria-label="Find an addon to restore"><button class="small" id="raToggle">Untick all</button></div>
+      <div class="list" id="raList"></div>
+    </div>
     <small id="partNote"></small>
   </div>
   <div class="error" id="restoreError" role="alert"></div>
@@ -598,7 +607,7 @@ function render() {
     $("statPC").textContent = (st.account ? st.pc_name + ", only " + st.account : st.pc_name) + (st.is_main ? " (main PC)" : "");
     $("statFiles").textContent = st.files + (st.files === 1 ? " file, " : " files, ") + st.size;
     $("statKept").textContent = String(st.backups);
-    $("statKeep").textContent = "Newest " + st.keep + " kept" + (st.local_keep ? " · " + st.local_copies + " on this PC" : "") +
+    $("statKeep").textContent = "Newest " + st.keep + " kept" + (st.every ? ", one per " + everyWord[st.every] : "") + (st.local_keep ? " · " + st.local_copies + " on this PC" : "") +
       (st.extra ? " · also in " + st.extra_name : "");
     $("statKeep").title = st.extra ? "Also copied to " + st.extra : "";
     $("where").textContent = "Backups are kept in " + st.storage_name; $("where").title = st.storage;
@@ -627,7 +636,7 @@ function render() {
   }
   if (st) $("keepLocalHint").textContent = "Its own backups, kept apart from the cloud. " +
     (st.local_keep ? st.local_copies + " kept so far" : "0 keeps none");
-  showMain(st, ready);
+  showMain(st, ready); showEvery(st, ready);
   $("chooseAddons").disabled = !ready || !st;
   if (st) {
     const list = st.addons || [];
@@ -723,6 +732,16 @@ for (const k of steppers) {
   $(k.id).oninput = changed;
 }
 // Main PC: the one every other PC takes its settings from.
+const everyWord = {hour: "hour", day: "day", week: "week"};
+function showEvery(st, ready) {
+  const sel = $("every");
+  sel.disabled = !ready || !st;
+  if (!st || document.activeElement === sel) return;
+  sel.value = st.every || "";
+  $("everyHint").textContent = !st.every ? "Each sync makes its own backup" :
+    "Your PCs still sync right away. A later backup the same " + everyWord[st.every] + " replaces that " + everyWord[st.every] + "'s earlier one";
+}
+$("every").onchange = () => { const v = $("every").value; $("every").blur(); act("set", {option: "backup-every", value: v || "sync"}); };
 function showMain(st, ready) {
   const sel = $("mainPC");
   sel.disabled = !ready || !st;
@@ -800,15 +819,58 @@ let chosenBackup = "", chosenParts = [];
 const partNames = {"addon-settings": "Addon settings", "game-settings": "WoW settings", "graphics": "Graphics",
   "sound": "Sound", "addon-files": "Installed addons"};
 function followsMain() { const st = state && state.status; return !!(st && st.main && !st.is_main); }
+// The addons in the chosen backup, and which of them are ticked (all of them at first).
+let restoreAddons = [], addonsTicked = new Set();
+const addonParts = ["addon-settings", "addon-files"];
 function pickedParts() { return [...document.querySelectorAll("#partChips input:checked")].map(i => i.value); }
-function partsChanged() {
-  const picked = pickedParts();
-  $("restoreGo").disabled = !chosenBackup || picked.length === 0 || comparing;
-  $("partNote").textContent = picked.length === 0 ? "Tick at least one part." :
-    picked.length === chosenParts.length ? "Everything in this backup is restored." :
-    "Only the ticked parts are restored. The rest stays as it is on this PC" +
-    (followsMain() ? "." : ", and this mix becomes your newest backup.");
+function addonsShown() { return restoreAddons.length > 0 && pickedParts().some(p => addonParts.includes(p)); }
+// What a restore puts back: the parts, and the addons when only some are ticked.
+function restoreChoice() {
+  let parts = pickedParts(), addons = [];
+  if (addonsShown() && addonsTicked.size < restoreAddons.length) {
+    if (addonsTicked.size === 0) parts = parts.filter(p => !addonParts.includes(p));
+    else addons = restoreAddons.filter(a => addonsTicked.has(a.name)).flatMap(a => a.members);
+  }
+  return {parts, addons};
 }
+function partsChanged() {
+  const {parts, addons} = restoreChoice(), shown = addonsShown();
+  $("restoreAddons").hidden = !shown;
+  $("raToggle").textContent = addonsTicked.size === restoreAddons.length ? "Untick all" : "Tick all";
+  const allParts = parts.length === chosenParts.length, allAddons = !shown || addonsTicked.size === restoreAddons.length;
+  $("restoreGo").disabled = !chosenBackup || parts.length === 0 || comparing;
+  const mix = followsMain() ? "." : ", and this mix becomes your newest backup.";
+  $("partNote").textContent = parts.length === 0 ? (pickedParts().length ? "Tick at least one addon." : "Tick at least one part.") :
+    allParts && allAddons ? "Everything in this backup is restored." :
+    allParts && addons.length ? "Only the ticked addons are restored. Other addons stay as they are on this PC" + mix :
+    "Only what's ticked is restored. The rest stays as it is on this PC" + mix;
+}
+function showRestoreAddons(list) {
+  restoreAddons = list; addonsTicked = new Set(list.map(a => a.name)); $("raSearch").value = "";
+  $("raList").replaceChildren(...list.map(a => {
+    const box = el("input", {type: "checkbox", checked: true});
+    box.onchange = () => { if (box.checked) addonsTicked.add(a.name); else addonsTicked.delete(a.name); partsChanged(); };
+    const others = a.members.filter(m => m.toLowerCase() !== a.name.toLowerCase());
+    const title = el("b", {textContent: a.name + " "}, el("em", {className: a.changed ? "diff" : "", textContent: a.changed ? "differs" : "same as now"}));
+    const text = el("span", {className: "txt"}, title);
+    if (others.length) text.append(el("small", {textContent: "with " + others.slice(0, 4).join(", ") + (others.length > 4 ? " and " + (others.length - 4) + " more" : "")}));
+    const row = el("label", {className: "item"}, box, text);
+    row.dataset.find = [a.name].concat(a.members).join(" ").toLowerCase();
+    return row;
+  }));
+  $("raList").scrollTop = 0;
+  partsChanged();
+}
+$("raSearch").oninput = () => {
+  const q = $("raSearch").value.trim().toLowerCase();
+  for (const row of $("raList").children) row.hidden = !!q && !row.dataset.find.includes(q);
+};
+$("raToggle").onclick = () => {
+  const tick = addonsTicked.size < restoreAddons.length;
+  addonsTicked = new Set(tick ? restoreAddons.map(a => a.name) : []);
+  for (const box of $("raList").querySelectorAll("input")) box.checked = tick;
+  partsChanged();
+};
 function showParts(parts, path) {
   chosenParts = parts;
   $("partChips").replaceChildren(...parts.map(name => {
@@ -817,6 +879,7 @@ function showParts(parts, path) {
     return el("label", {className: "part"}, box, partNames[name] || name, el("em", {id: "diff-" + name}));
   }));
   $("restoreParts").hidden = parts.length === 0;
+  restoreAddons = []; addonsTicked = new Set(); $("raList").replaceChildren();
   $("partDiff").textContent = "Comparing with this PC...";
   partsChanged();
   compare(path);
@@ -839,9 +902,11 @@ async function compare(path) {
     mark.classList.toggle("diff", d.changed > 0);
     total += d.changed; for (const n of d.names || []) addons.add(n);
   }
-  const list = [...addons];
+  const list = [...addons], all = data.addons || [], differ = all.filter(a => a.changed).length;
   $("partDiff").textContent = total === 0 ? "This backup is the same as what's on this PC now." :
+    all.length ? differ + " of " + all.length + " addons differ from this PC." :
     list.length ? "Addons affected: " + list.slice(0, 8).join(", ") + (list.length > 8 ? " and " + (list.length - 8) + " more" : "") : "";
+  showRestoreAddons(all);
 }
 $("restore").onclick = async () => {
   $("restoreError").textContent = ""; $("restoreGo").disabled = true; chosenBackup = ""; chosenParts = [];
@@ -881,9 +946,11 @@ $("restore").onclick = async () => {
 };
 $("restoreCancel").onclick = () => show("restoreBox", false);
 $("restoreGo").onclick = () => {
-  const picked = pickedParts(), some = picked.length < chosenParts.length;
+  const {parts, addons} = restoreChoice(), request = {path: chosenBackup};
+  if (parts.length < chosenParts.length) request.value = parts.join(",");
+  if (addons.length) request.addons = addons.join(",");
   show("restoreBox", false);
-  act("restore", some ? {path: chosenBackup, value: picked.join(",")} : {path: chosenBackup});
+  act("restore", request);
 };
 
 // ---- settings

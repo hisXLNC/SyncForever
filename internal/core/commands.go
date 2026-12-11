@@ -152,7 +152,7 @@ func sameSwitches(a, b Options) bool {
 	if !sameAddons(a.Addons, b.Addons) {
 		return false
 	}
-	a.Keep, b.Keep, a.Main, b.Main, a.Addons, b.Addons = 0, 0, "", "", nil, nil
+	a.Keep, b.Keep, a.Main, b.Main, a.Addons, b.Addons, a.Every, b.Every = 0, 0, "", "", nil, nil, "", ""
 	return reflect.DeepEqual(a, b)
 }
 
@@ -373,7 +373,7 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 }
 
 func (s *Session) restoreAndShare(chosen, latest string) error {
-	if len(s.Only) > 0 {
+	if len(s.Only) > 0 || len(s.OnlyAddons) > 0 {
 		return s.restoreParts(chosen)
 	}
 	if err := s.doRestore(chosen); err != nil {
@@ -450,7 +450,8 @@ func (s *Session) Restore(pick bool) error {
 	return s.RestoreFrom(chosen)
 }
 
-// restoreParts restores only the kinds listed in s.Only and leaves everything else on this PC
+// restoreParts restores only the kinds listed in s.Only (all of them if none are listed), and of
+// the addons only those in s.OnlyAddons (all if none are), and leaves everything else on this PC
 // as it is. The mix is new, so it then becomes the newest backup for the other PCs.
 func (s *Session) restoreParts(chosen string) error {
 	manifest, err := ReadManifest(chosen)
@@ -461,12 +462,25 @@ func (s *Session) restoreParts(chosen string) error {
 	for _, name := range BackupKinds(manifest) {
 		inBackup[name] = true
 	}
+	only := s.Only
+	if len(only) == 0 {
+		only = s.partsHere(manifest)
+	}
+	addons, err := CheckAddons(s.OnlyAddons)
+	if err != nil {
+		return err
+	}
+	for _, name := range addons {
+		if !addonCovered(name, s.Opt.Addons) {
+			return errf("%s isn't among the addons you sync, so it can't be restored. Nothing was restored.", name)
+		}
+	}
 	flags := map[string]bool{}
 	for _, key := range optionKeys {
 		flags[key] = false
 	}
 	var names []string
-	for _, name := range s.Only {
+	for _, name := range only {
 		name = strings.ToLower(strings.TrimSpace(name))
 		if alias, ok := optionAliases[name]; ok {
 			name = alias
@@ -489,8 +503,17 @@ func (s *Session) restoreParts(chosen string) error {
 		flags[key] = true
 	}
 	full := s.Opt
-	s.Opt = optionsFromMap(flags, Options{Keep: full.Keep, Main: full.Main, Addons: full.Addons})
-	s.say("Restoring only: %s.", strings.Join(names, ", "))
+	pick := full.Addons
+	if len(addons) > 0 {
+		pick = addons
+	}
+	s.Opt = optionsFromMap(flags, Options{Keep: full.Keep, Main: full.Main, Addons: pick})
+	if len(s.Only) > 0 {
+		s.say("Restoring only: %s.", strings.Join(names, ", "))
+	}
+	if len(addons) > 0 {
+		s.say("Restoring only these addons: %s. Other addons stay as they are on this PC.", strings.Join(addons, ", "))
+	}
 	err = s.doRestore(chosen)
 	s.Opt = full
 	if err != nil {
@@ -748,6 +771,7 @@ func (s *Session) PrintOptions() error {
 		s.say("  %-15s %s", name, OptionHelp[name])
 	}
 	s.say("  %-15s how many backups to keep", "keep")
+	s.say("  %-15s how often a backup is kept: sync, hour, day or week (now: %s)", "backup-every", EveryLabel(s.Opt.Every))
 	s.say("Change with:  set addon-settings off   |   set sound on   |   set keep 14")
 	s.say("Only some addons:  set addons-only Bartender4,Details,DBM   (or: set addons-only all)")
 	s.say("These apply to every PC (stored with the backups in %s).", s.StorageLabel())
@@ -766,6 +790,8 @@ func (s *Session) Set(name, value string) error {
 		return s.SetAddons(strings.Split(value, ","))
 	}
 	switch strings.ToLower(name) {
+	case "backup-every", "every", "backups", "how-often", "frequency":
+		return s.SetEvery(value)
 	case "keep-local", "local-keep", "keeplocal", "local":
 		count, err := strconv.Atoi(strings.TrimSpace(value))
 		if err != nil {
@@ -959,6 +985,7 @@ func (s *Session) SetKeep(count int) error {
 		return err
 	}
 	if !s.usesWebDAV() { // on a NAS, the upload step removes the extra ones
+		thinOut(s.SnapshotDir(), s.Opt.Every)
 		prune(s.SnapshotDir(), count, s.latestSnapshot())
 	}
 	s.say("Keeping the newest %d backups in %s (for every PC).", count, s.StorageLabel())
@@ -1246,6 +1273,7 @@ type Args struct {
 	Value    string // set
 	Count    int    // keep
 	Only     string // restore: only these parts, e.g. "addon-settings,sound"
+	Addons   string // restore: only these addons, e.g. "DBM,ElvUI"
 }
 
 // Commands are the names Run understands.
@@ -1276,6 +1304,9 @@ func (a *App) Run(command string, args Args) error {
 	case "restore":
 		if args.Only != "" {
 			s.Only = strings.Split(args.Only, ",")
+		}
+		if args.Addons != "" {
+			s.OnlyAddons = strings.Split(args.Addons, ",")
 		}
 		err = s.Restore(args.Pick)
 	case "undo":

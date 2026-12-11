@@ -62,7 +62,7 @@ The window also shows whether anything is waiting to sync, lets you restore an o
 
 ![Choosing a backup to restore](docs/restore.png)
 
-After picking a backup, SyncForever compares it with this PC and shows what a restore would change, for example which addons' settings differ. Then tick the parts to restore under **What to restore**, for example only addon settings. The other parts stay as they are on this PC, and the mix becomes your newest backup. From the command line: `restore --only addon-settings,sound`.
+After picking a backup, SyncForever compares it with this PC and shows what a restore would change, for example which addons' settings differ. Then tick the parts to restore under **What to restore**, for example only addon settings. Below them, **Addons** lists every addon in the backup and marks the ones that differ from this PC; untick any you want to keep as they are, or search for one by name. Only what's ticked is restored. Everything else stays as it is on this PC, and the mix becomes your newest backup. From the command line: `restore --only addon-settings,sound` and `restore --addons DBM,ElvUI`.
 
 ### Updates
 
@@ -105,13 +105,14 @@ Everything in the window is also available from a terminal. On Windows, download
 | `play` | Sync, start the game, back up when you quit. |
 | `sync` | Back up or restore, whichever is needed. |
 | `backup` | Upload this PC's settings as a new backup. |
-| `restore` | Replace this PC's settings with the newest backup. Add `--pick` to choose an older one. |
+| `restore` | Replace this PC's settings with the newest backup. Add `--pick` to choose an older one, `--only addon-settings` for just some parts, `--addons DBM,ElvUI` for just some addons. |
 | `list` | Show the backups and how much space they use. |
 | `status` | Show whether anything is waiting to be synced. |
 | `options` | Show the sync options. |
 | `set addon-settings off` | Choose what to sync (see below). |
 | `set main this` | Make this PC the main PC, the one all your other PCs take their settings from (see below). `set main Desktop` picks another PC by name; `set main none` turns it off. |
 | `set addons-only Bartender4,DBM` | Sync only these addons (see below). `set addons-only all` syncs every addon again. |
+| `set backup-every day` | Keep one backup per day from each PC (or `hour`, `week`, or `sync` for every sync). Syncing still happens right away. |
 | `set keep-local 7` | Also keep the newest 7 of this PC's backups on this PC, apart from the cloud. `keep 3` sets the number kept in the cloud. |
 | `set account 12345678#1` | On a PC several people play on, sync only your WoW account (see below). `set account everyone` goes back to the whole settings folder. |
 | `undo` | Put back this PC's settings from before the last restore. |
@@ -123,7 +124,7 @@ Everything in the window is also available from a terminal. On Windows, download
 
 Backups are zip files in a folder called `SyncForever\snapshots` inside the place you chose in Settings: a cloud drive folder such as `C:\Users\You\OneDrive`, a network share, or a folder on your NAS. Nothing is sent anywhere else.
 
-The window shows the exact location under its title.
+The window names the place under its title, such as "Google Drive" or "your NAS"; hover over it for the exact folder.
 
 ## What is synced
 
@@ -149,9 +150,15 @@ Under "What to sync", **Which addons** → **Choose...** lets you pick the addon
 
 From a terminal: `set addons-only Bartender4,Details,DBM`, and `set addons-only all` to go back to every addon.
 
-### How many backups are kept
+### How often, and how many backups are kept
 
-Under "What to sync" you choose two numbers:
+Under "What to sync", **How often a backup is kept** (`set backup-every day`) chooses between **Every sync** (the default), **One per hour**, **One per day** and **One per week**. It applies to every PC.
+
+- Syncing always happens right away, whichever you choose: your other PCs still get your settings at their next sync.
+- With one per day, a later backup from the same PC on the same day replaces that day's earlier one. So the backups kept stretch back over days, not just over your last few syncs. Each PC keeps its own backup of the day.
+- It applies in the cloud, to the copies kept on this PC and in the second place. Choosing it tidies the cloud and this PC's copies straight away.
+
+Then you choose two numbers:
 
 - **Backups kept in the cloud** (`set keep 3`): how many backups stay in your cloud folder or NAS. It's the same for every PC. The default is 7.
 - **Copies kept on this PC** (`set keep-local 7`): each backup this PC makes is also copied to the PC itself, and this many are kept. Each PC chooses its own number. The default is 0, which keeps none. Setting a lower number removes the oldest copies straight away.
@@ -227,7 +234,7 @@ SyncForever only ever writes inside the game's `WTF` settings folder, plus `Inte
 
 **Restores go to the right place.**
 
-- Settings are restored into this PC's own `WTF` folder (or the one chosen in Settings), and addons into its `AddOns` folder. The restore dialog names the folder before you confirm, and every restore reports where it put things.
+- Settings are restored into this PC's own `WTF` folder (or the one chosen in Settings), and addons into its `AddOns` folder. The restore dialog shows the folder when you hover over its first line, and every restore reports where it put things.
 - If the game folder or a chosen folder is missing, for example after moving the game or unplugging a drive, SyncForever stops and changes nothing. It never rebuilds a settings folder somewhere else.
 - A folder that doesn't look like a WoW game folder is refused in Settings.
 - Each restored file is read back and compared with the backup. If anything didn't arrive intact, it says so and points you to Undo.

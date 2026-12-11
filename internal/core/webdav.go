@@ -364,6 +364,11 @@ func (s *Session) remotePush() error {
 			names[name] = true
 		}
 	}
+	for _, old := range replaced(sortedNames(names), s.Opt.Every) {
+		dav.remove("snapshots/" + old)
+		delete(names, old)
+		os.Remove(filepath.Join(folder, old))
+	}
 	all := sortedNames(names)
 	if len(all) > s.Opt.Keep {
 		mainNewest := newestFrom(all, s.Opt.Main) // never removed: the other PCs need it

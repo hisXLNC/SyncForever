@@ -42,10 +42,21 @@ func (s *Session) ownOldest(names []string, keep int) []string {
 			own = append(own, name)
 		}
 	}
-	if len(own) <= keep {
-		return nil
+	gone := replaced(own, s.Opt.Every) // a newer backup of the same hour, day or week replaced these
+	dropped := map[string]bool{}
+	for _, name := range gone {
+		dropped[name] = true
 	}
-	return own[:len(own)-keep]
+	var left []string
+	for _, name := range own {
+		if !dropped[name] {
+			left = append(left, name)
+		}
+	}
+	if len(left) > keep {
+		gone = append(gone, left[:len(left)-keep]...)
+	}
+	return gone
 }
 
 // copyToExtra copies a backup just made to the second place. A copy that can't be made never

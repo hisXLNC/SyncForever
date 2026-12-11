@@ -18,10 +18,11 @@ import (
 // Session is one run against this PC's setup and the shared options.
 type Session struct {
 	*App
-	Cfg    Config
-	Opt    Options
-	Only   []string // a restore puts back only these parts (by 'set' name); empty means all
-	remote *remoteState
+	Cfg        Config
+	Opt        Options
+	Only       []string // a restore puts back only these parts (by 'set' name); empty means all
+	OnlyAddons []string // a restore puts back only these addons' settings and files; empty means all
+	remote     *remoteState
 }
 
 type root struct{ Name, Dir string }
@@ -402,6 +403,7 @@ func (s *Session) keepLocalCopy(backup string) {
 		s.say("Couldn't keep a copy of this backup on this PC (%v). The backup itself is fine.", err)
 		return
 	}
+	thinOut(folder, s.Opt.Every)
 	prune(folder, s.Cfg.LocalKeep, dest)
 }
 
@@ -635,6 +637,7 @@ func (s *Session) doBackup(p *picture) error {
 		os.Remove(target)
 		return errf("%s, so that backup was thrown away. Nothing else was changed; try again with the game closed.", problem)
 	}
+	thinOut(s.SnapshotDir(), s.Opt.Every)
 	prune(s.SnapshotDir(), s.Opt.Keep, s.latestSnapshot())
 	if err := s.saveState(digest, filepath.Base(target)); err != nil {
 		return err

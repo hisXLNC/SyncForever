@@ -57,6 +57,7 @@ type statusJSON struct {
 	WtfDir       string          `json:"wtf_dir"`
 	AddonsDir    string          `json:"addons_dir"`
 	Keep         int             `json:"keep"`
+	Every        string          `json:"every"` // how often a backup is kept: "", hour, day or week
 	StorageIsDir bool            `json:"storage_is_folder"`
 	Switches     map[string]bool `json:"switches"`
 	Account      string          `json:"account"` // the only WoW account synced, or "" for everyone's
@@ -191,7 +192,7 @@ func (s *Server) refreshStatus() {
 				out = &statusJSON{Files: st.Files, Size: core.HumanSize(st.Bytes), Backups: st.Backups,
 					LatestPC: st.LatestPC, LocalCopies: st.LocalCopies, LocalKeep: st.LocalKeep, Extra: st.Extra, Addons: st.Addons, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
 					Storage: session.StorageLabel(), StorageName: session.StorageName(), ExtraName: session.ExtraName(), PCName: session.Cfg.PCName, WtfDir: session.WtfDir(),
-					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Switches: map[string]bool{},
+					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Every: session.Opt.Every, Switches: map[string]bool{},
 					StorageIsDir: session.Cfg.Storage != "webdav", Account: st.Account,
 					Main: st.Main, IsMain: st.IsMain, PCs: st.PCs}
 				for _, name := range core.OptionNames {
@@ -281,7 +282,7 @@ func (s *Server) run(command string, args core.Args) func() error {
 
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Name, Option, Value, Path string
+		Name, Option, Value, Path, Addons string
 	}
 	json.NewDecoder(r.Body).Decode(&in)
 	started := true
@@ -343,6 +344,9 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			}
 			if in.Value != "" {
 				session.Only = strings.Split(in.Value, ",")
+			}
+			if in.Addons != "" {
+				session.OnlyAddons = strings.Split(in.Addons, ",")
 			}
 			err = session.RestoreFrom(in.Path)
 			if closeErr := session.Close(); err == nil {
@@ -483,7 +487,7 @@ func (s *Server) handleCompare(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, 400, err.Error())
 		return
 	}
-	s.reply(w, map[string]any{"parts": diff})
+	s.reply(w, diff)
 }
 
 type settingsJSON struct {
