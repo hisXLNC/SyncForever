@@ -425,7 +425,23 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []core.BackupInfo{}
 	}
+	nameTimes(list, time.Now())
 	s.reply(w, map[string]any{"backups": list, "into": session.WtfDir(), "storage": session.StorageLabel(), "storage_name": session.StorageName()})
+}
+
+// nameTimes words each backup's time the way Home does ("Today, 21:58"), adding the seconds
+// only where two backups were made in the same minute, so each one can still be told apart.
+func nameTimes(list []core.BackupInfo, now time.Time) {
+	seen := map[string]int{}
+	for _, b := range list {
+		seen[core.ShortWhen(b.Time, now)]++
+	}
+	for i, b := range list {
+		list[i].When = core.ShortWhen(b.Time, now)
+		if seen[list[i].When] > 1 {
+			list[i].When += time.Unix(b.Time, 0).In(now.Location()).Format(":05")
+		}
+	}
 }
 
 // handleAddons lists the addons on this PC, grouped with their modules, and the ones chosen.

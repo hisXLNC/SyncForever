@@ -300,6 +300,7 @@ type BackupInfo struct {
 	Path  string   `json:"path"`
 	Label string   `json:"label"`
 	When  string   `json:"when"`
+	Time  int64    `json:"-"` // when it was made, in seconds since 1970
 	Age   string   `json:"age"`
 	PC    string   `json:"pc"`
 	Size  string   `json:"size"`
@@ -330,7 +331,7 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 		if isMain {
 			from += " (the main PC)"
 		}
-		list = append(list, BackupInfo{Path: snaps[i], When: LongWhen(m.Time), Age: HumanAge(m.Time), PC: m.PC,
+		list = append(list, BackupInfo{Path: snaps[i], When: LongWhen(m.Time), Time: m.Time, Age: HumanAge(m.Time), PC: m.PC,
 			Size: size, Files: m.Files, Parts: s.partsHere(m), Main: isMain,
 			Label: fmt.Sprintf("%s  -  %s, from %s, %s", LongWhen(m.Time), HumanAge(m.Time), from, size)})
 	}
@@ -353,7 +354,7 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 			continue
 		}
 		info, _ := os.Stat(copies[i])
-		list = append(list, BackupInfo{Path: copies[i], When: LongWhen(m.Time), Age: HumanAge(m.Time), PC: m.PC,
+		list = append(list, BackupInfo{Path: copies[i], When: LongWhen(m.Time), Time: m.Time, Age: HumanAge(m.Time), PC: m.PC,
 			Size: HumanSize(info.Size()), Files: m.Files, Local: true, Parts: s.partsHere(m),
 			Label: fmt.Sprintf("%s  -  %s, kept on this PC only, %s", LongWhen(m.Time), HumanAge(m.Time), HumanSize(info.Size()))})
 	}
@@ -364,7 +365,7 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 			continue
 		}
 		info, _ := os.Stat(undo[i])
-		list = append(list, BackupInfo{Path: undo[i], When: LongWhen(m.Time), Age: HumanAge(m.Time), PC: m.PC,
+		list = append(list, BackupInfo{Path: undo[i], When: LongWhen(m.Time), Time: m.Time, Age: HumanAge(m.Time), PC: m.PC,
 			Size: HumanSize(info.Size()), Files: m.Files, Undo: true, Parts: s.partsHere(m),
 			Label: fmt.Sprintf("Undo: this PC's settings from before a restore on %s (%s)", LongWhen(m.Time), HumanAge(m.Time))})
 	}
