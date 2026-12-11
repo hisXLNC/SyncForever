@@ -51,6 +51,8 @@ type statusJSON struct {
 	LocalChanged bool            `json:"local_changed"`
 	CloudChanged bool            `json:"cloud_changed"`
 	Storage      string          `json:"storage"`
+	StorageName  string          `json:"storage_name"` // the place in a player's words, e.g. Google Drive
+	ExtraName    string          `json:"extra_name"`
 	PCName       string          `json:"pc_name"`
 	WtfDir       string          `json:"wtf_dir"`
 	AddonsDir    string          `json:"addons_dir"`
@@ -188,7 +190,7 @@ func (s *Server) refreshStatus() {
 			if st, err = session.Status(); err == nil {
 				out = &statusJSON{Files: st.Files, Size: core.HumanSize(st.Bytes), Backups: st.Backups,
 					LatestPC: st.LatestPC, LocalCopies: st.LocalCopies, LocalKeep: st.LocalKeep, Extra: st.Extra, Addons: st.Addons, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
-					Storage: session.StorageLabel(), PCName: session.Cfg.PCName, WtfDir: session.WtfDir(),
+					Storage: session.StorageLabel(), StorageName: session.StorageName(), ExtraName: session.ExtraName(), PCName: session.Cfg.PCName, WtfDir: session.WtfDir(),
 					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Switches: map[string]bool{},
 					StorageIsDir: session.Cfg.Storage != "webdav", Account: st.Account,
 					Main: st.Main, IsMain: st.IsMain, PCs: st.PCs}
@@ -196,7 +198,7 @@ func (s *Server) refreshStatus() {
 					out.Switches[name] = session.Opt.Get(name)
 				}
 				if st.LatestPC != "" {
-					out.LatestWhen, out.LatestAge = core.LongWhen(st.LatestTime), core.HumanAge(st.LatestTime)
+					out.LatestWhen, out.LatestAge = core.ShortWhen(st.LatestTime, time.Now()), core.HumanAge(st.LatestTime)
 				}
 			}
 		}
@@ -423,7 +425,7 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []core.BackupInfo{}
 	}
-	s.reply(w, map[string]any{"backups": list, "into": session.WtfDir(), "storage": session.StorageLabel()})
+	s.reply(w, map[string]any{"backups": list, "into": session.WtfDir(), "storage": session.StorageLabel(), "storage_name": session.StorageName()})
 }
 
 // handleAddons lists the addons on this PC, grouped with their modules, and the ones chosen.

@@ -8,7 +8,7 @@
 <style>
 :root{
   --bg:#0b0e14;--bg2:#10141c;--card:#151a24;--card2:#191f2b;--line:#252c3b;--line2:#313a4d;
-  --text:#eef0f5;--muted:#9aa3b5;--faint:#6b7488;--field:#0e121a;
+  --text:#eef0f5;--muted:#9aa3b5;--faint:#858fa3;--field:#0e121a;
   --gold:#f2b705;--gold2:#ffd147;--goldsoft:rgba(242,183,5,.12);
   --green:#3ecf8e;--amber:#f5a524;--red:#f25f5c;--blue:#5aa9ff;
   --radius:14px;--shadow:0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px rgba(0,0,0,.25)}
@@ -75,7 +75,7 @@ h1 span{color:var(--gold)}
 
 /* tabs */
 .tabs{display:flex;gap:4px;padding:4px;margin-bottom:14px;background:var(--field);border:1px solid var(--line);border-radius:13px}
-.tabs button{flex:1;background:none;border:1px solid transparent;color:var(--muted);padding:8px 10px;border-radius:10px;position:relative}
+.tabs button{flex:1;white-space:nowrap;background:none;border:1px solid transparent;color:var(--muted);padding:8px 10px;border-radius:10px;position:relative}
 .tabs button:hover:not(:disabled){background:#161c28;border-color:transparent;color:var(--text)}
 .tabs button[aria-selected=true]{background:linear-gradient(180deg,#232b3b,#1b2230);border-color:var(--line2);color:var(--text);font-weight:600;box-shadow:0 2px 8px rgba(0,0,0,.3)}
 .tabs button[aria-selected=true] svg{color:var(--gold)}
@@ -106,6 +106,7 @@ h1 span{color:var(--gold)}
 .latest .ok{color:var(--green)}.latest .bad{color:#ff8a87}
 .keeprow{display:flex;align-items:center;gap:12px;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
 .keeprow b{font-weight:600;display:block}
+.keeprow.first{margin-top:0;padding-top:0;border-top:none}
 select{font:inherit;color:var(--text);background:var(--field);border:1px solid var(--line2);border-radius:10px;padding:7px 10px;max-width:220px;min-width:0;cursor:pointer}
 select:hover:not(:disabled){border-color:#3d475d}
 select:disabled{cursor:default;opacity:.7}
@@ -121,7 +122,7 @@ button.primary{background:linear-gradient(180deg,var(--gold2),var(--gold));borde
 button.primary:hover:not(:disabled){background:linear-gradient(180deg,#ffdb6e,var(--gold2));border-color:var(--gold)}
 button.big{padding:10px 22px;font-size:16px;border-radius:12px}
 button.small{padding:5px 11px;font-size:13px;border-radius:8px}
-button.link{background:none;border:none;color:var(--muted);padding:0;font-size:13px;gap:6px}
+button.link{background:none;border:none;color:var(--muted);padding:2px 0;min-height:24px;font-size:13px;gap:6px}
 button.link:hover:not(:disabled){background:none;color:var(--text)}
 button.link svg{width:15px;height:15px}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
@@ -192,7 +193,7 @@ label.f{display:block;margin:16px 0 6px;font-weight:600;font-size:14px}
 .error{color:#ff8a87;margin-top:12px;white-space:pre-wrap;overflow-wrap:anywhere}
 .error:not(:empty){background:rgba(242,95,92,.08);border:1px solid rgba(242,95,92,.3);border-radius:10px;padding:10px 12px}
 .hint.good{color:var(--green)}
-.locate{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:12px 14px;border-radius:12px;background:var(--goldsoft);border:1px solid rgba(242,183,5,.25)}
+.locate{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .locate .hint{flex:1;min-width:180px}
 .radio{display:flex;gap:12px;align-items:flex-start;margin-top:8px;cursor:pointer;padding:11px 13px;border-radius:12px;border:1px solid var(--line);background:var(--field)}
 .radio:has(input:checked){border-color:rgba(242,183,5,.45)}
@@ -254,11 +255,12 @@ button.big{padding:8px 18px;font-size:14.5px;border-radius:10px}
 .panel > .links{margin:2px 0 8px}
 .opts{gap:5px}.opt{padding:5px 11px;border-radius:10px}.opt small{line-height:1.3}.opt .ico{width:30px;height:30px;border-radius:8px}
 .opt small,.hint{font-size:12px}
-.keeprow{margin-top:8px;padding-top:8px}
+.keeprow{margin-top:8px;padding-top:8px}.keeprow.first{margin-top:0;padding-top:0}
 #log{font-size:12.5px;min-height:120px}
 footer{font-size:12px}
 .update{padding:7px 12px;margin-bottom:10px}
-</style></style>
+@media (max-width:440px){.tabs svg{display:none}.tabs button{padding:6px 4px}}
+</style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -340,7 +342,7 @@ footer{font-size:12px}
 
   <div class="panel" data-panel="what" hidden>
     <section class="card">
-      <h2><span class="note">These choices apply to all your PCs</span></h2>
+      <h2>All your PCs <span class="note">· changing these changes every PC</span></h2>
     <div class="opts">
         <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-puzzle"/></svg></span><span class="txt"><b>Addon settings</b><small>Every addon's saved settings and profiles</small></span><input type="checkbox" class="switch" data-opt="addon-settings"></label>
         <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-keys"/></svg></span><span class="txt"><b>WoW settings</b><small>Keybinds, macros, interface, chat and layout</small></span><input type="checkbox" class="switch" data-opt="game-settings"></label>
@@ -358,13 +360,16 @@ footer{font-size:12px}
         <span class="saved" id="keepSaved">Saved</span>
       </div>
     <div class="keeprow">
-        <div class="grow"><b>Copies kept on this PC</b><small class="hint" id="keepLocalHint">Just this PC: its own backups, apart from the cloud. 0 keeps none</small></div>
-        <span class="stepper"><button id="keepLocalDown" aria-label="Keep fewer on this PC">&minus;</button><input type="number" id="keepLocal" min="0" max="999" value="0" aria-label="Copies kept on this PC"><button id="keepLocalUp" aria-label="Keep more on this PC">+</button></span>
-        <span class="saved" id="keepLocalSaved">Saved</span>
-      </div>
-    <div class="keeprow">
         <div class="grow"><b>Main PC</b><small class="hint" id="mainHint">Changes made on any PC reach the others</small></div>
         <select id="mainPC" aria-label="Main PC"></select>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Just this PC <span class="note">· the other PCs keep their own choice</span></h2>
+      <div class="keeprow first">
+        <div class="grow"><b>Copies kept on this PC</b><small class="hint" id="keepLocalHint">Its own backups, kept apart from the cloud. 0 keeps none</small></div>
+        <span class="stepper"><button id="keepLocalDown" aria-label="Keep fewer on this PC">&minus;</button><input type="number" id="keepLocal" min="0" max="999" value="0" aria-label="Copies kept on this PC"><button id="keepLocalUp" aria-label="Keep more on this PC">+</button></span>
+        <span class="saved" id="keepLocalSaved">Saved</span>
       </div>
     </section>
   </div>
@@ -379,7 +384,7 @@ footer{font-size:12px}
   <footer>
     <span id="version"></span>
     <button class="link" id="checkUpdates"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg><span>Check for updates</span></button>
-    <button class="link" id="selftest"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span>Check that SyncForever works on this PC</span></button>
+    <button class="link" id="selftest" title="Checks that SyncForever works on this PC, without touching the game"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg><span>Test this PC</span></button>
   </footer>
 </main>
 
@@ -585,12 +590,12 @@ function render() {
     $("statWhen").textContent = st.latest_pc ? st.latest_when : "None yet";
     $("statFrom").textContent = st.latest_pc ? st.latest_age + ", from " + st.latest_pc : "Sync to make the first one";
     $("statPC").textContent = (st.account ? st.pc_name + ", only " + st.account : st.pc_name) + (st.is_main ? " (main PC)" : "");
-    $("statFiles").textContent = st.files + " files, " + st.size;
+    $("statFiles").textContent = st.files + (st.files === 1 ? " file, " : " files, ") + st.size;
     $("statKept").textContent = String(st.backups);
-    $("statKeep").textContent = "keeping the newest " + st.keep + (st.local_keep ? ", and " + st.local_copies + " on this PC" : "") +
-      (st.extra ? ", also copied to a second place" : "");
+    $("statKeep").textContent = "Newest " + st.keep + " kept" + (st.local_keep ? " · " + st.local_copies + " on this PC" : "") +
+      (st.extra ? " · also in " + st.extra_name : "");
     $("statKeep").title = st.extra ? "Also copied to " + st.extra : "";
-    $("where").textContent = "Backups are kept in " + st.storage; $("where").title = st.storage;
+    $("where").textContent = "Backups are kept in " + st.storage_name; $("where").title = st.storage;
     $("openBackups").hidden = !st.storage_is_folder;
   }
 
@@ -614,7 +619,7 @@ function render() {
     $(k.id).disabled = $(k.id + "Up").disabled = $(k.id + "Down").disabled = !ready || !st;
     if (st && document.activeElement !== $(k.id) && !k.timer) $(k.id).value = st[k.field];
   }
-  if (st) $("keepLocalHint").textContent = "Just this PC: its own backups, apart from the cloud. " +
+  if (st) $("keepLocalHint").textContent = "Its own backups, kept apart from the cloud. " +
     (st.local_keep ? st.local_copies + " kept so far" : "0 keeps none");
   showMain(st, ready);
   $("chooseAddons").disabled = !ready || !st;
@@ -841,8 +846,8 @@ $("restore").onclick = async () => {
   show("restoreBox", true);
   try {
     const data = await api("/api/backups");
-    $("restoreIntro").textContent = "Pick the backup to put on this PC. It is restored into " + data.into +
-      ". This PC's current settings are saved first, so you can undo it.";
+    $("restoreIntro").textContent = "Pick the backup to put on this PC. This PC's current settings are saved first, so you can undo it.";
+    $("restoreIntro").title = "Restored into " + data.into;
     const groups = [["Backups", data.backups.filter(b => !b.undo && !b.local)], ["Kept on this PC only", data.backups.filter(b => b.local)],
       ["Undo an earlier restore", data.backups.filter(b => b.undo)]];
     const nodes = [];
@@ -865,7 +870,7 @@ $("restore").onclick = async () => {
       });
       nodes.push(list);
     }
-    if (!nodes.length) nodes.push(el("p", {textContent: "No backups found in " + data.storage + ". If you just set up a new PC, wait for your cloud drive app to finish syncing."}));
+    if (!nodes.length) nodes.push(el("p", {textContent: "No backups found in " + data.storage_name + ". If you just set up a new PC, wait for your cloud drive app to finish syncing."}));
     $("restoreList").replaceChildren(...nodes);
   } catch (err) { $("restoreList").replaceChildren(); $("restoreError").textContent = err.message; }
 };

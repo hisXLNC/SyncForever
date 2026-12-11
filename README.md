@@ -245,7 +245,7 @@ Don't play on two PCs at the same time; the PC that quits last would win.
 
 ## Check it on your PC
 
-Before the first real sync, press **Check that SyncForever works on this PC** at the bottom of the window (or run `syncforever-cli selftest`).
+Before the first real sync, press **Test this PC** at the bottom of the window (or run `syncforever-cli selftest`).
 
 It runs 81 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
 
