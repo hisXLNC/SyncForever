@@ -28,10 +28,21 @@ local function Report(verbose)
     end
     local elapsed = math.max(0, time() - db.lastSync)
     local when = " (" .. date("%Y-%m-%d %H:%M", db.lastSync) .. ")"
+    -- The app records each restore: when, and which PC's backup from which time was put back.
+    local restored = type(db.lastRestore) == "number" and db.lastRestore or nil
+    local backupOf = ""
+    if type(db.lastRestoreBackup) == "number" and db.lastRestoreBackup > 0 then
+        backupOf = "'s backup of " .. date("%Y-%m-%d %H:%M", db.lastRestoreBackup)
+    end
     if db.lastAction == "restore" then
-        print(PREFIX .. "settings restored from " .. tostring(db.lastPC) .. " " .. Age(elapsed) .. when .. ".")
+        local from = db.lastRestoreFrom or db.lastPC
+        print(PREFIX .. "settings restored " .. Age(elapsed) .. when .. " from " .. tostring(from) .. backupOf .. ".")
     else
         print(PREFIX .. "settings last backed up " .. Age(elapsed) .. when .. ".")
+        if restored and (verbose or time() - restored < 7 * 86400) then
+            print(PREFIX .. "last restore " .. Age(math.max(0, time() - restored)) .. " (" .. date("%Y-%m-%d %H:%M", restored) ..
+                "), from " .. tostring(db.lastRestoreFrom) .. backupOf .. ".")
+        end
     end
     if elapsed > STALE_DAYS * 86400 then
         print(PREFIX .. "|cffff5555that is a while ago.|r Start the game through the SyncForever app to back up automatically.")

@@ -35,7 +35,7 @@ func addonCovered(name string, chosen []string) bool {
 // isAddonFile reports whether a file belongs to an addon: its settings, or the addon itself.
 func isAddonFile(arc string) bool {
 	switch Category(arc) {
-	case "include_addon_settings", "include_addons":
+	case "include_addon_settings", "include_addons", "include_addon_list":
 		return true
 	}
 	return false

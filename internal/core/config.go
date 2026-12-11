@@ -80,6 +80,32 @@ func (s *Session) configValues(opt Options) (map[string]string, error) {
 	return parseConfig(data, kinds), nil
 }
 
+// configDifferences counts the settings of one kind that differ between a backup and this PC.
+func configDifferences(theirs, ours map[string]string, kind string) int {
+	lower := func(m map[string]string) map[string]string {
+		l := map[string]string{}
+		for name, value := range m {
+			l[strings.ToLower(name)] = value
+		}
+		return l
+	}
+	t, o := lower(theirs), lower(ours)
+	n := 0
+	for name, value := range t {
+		if ConfigKind(name) == kind {
+			if own, ok := o[name]; !ok || own != value {
+				n++
+			}
+		}
+	}
+	for name := range o {
+		if _, ok := t[name]; !ok && ConfigKind(name) == kind {
+			n++
+		}
+	}
+	return n
+}
+
 // backupConfig returns the Config.wtf settings stored in a backup and the kinds it was made with.
 // Older versions stored the whole file, so for their backups the file itself is read.
 func backupConfig(m *Manifest, entries []*zip.File) (map[string]string, map[string]bool, error) {

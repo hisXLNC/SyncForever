@@ -31,7 +31,8 @@ Start it without a command to open the window. Commands:
   backup     upload this PC's settings as a new backup
   restore    replace this PC's settings with the newest backup (--pick to choose one,
              --only addon-settings,sound to restore just those parts,
-             --addons DBM,ElvUI to restore just those addons)
+             --addons DBM,ElvUI to restore just those addons,
+             --dry-run to only list what it would change)
   undo       put back this PC's settings from before the last restore
   watch      the game is already running: back up when it closes
   list       show the backups
@@ -388,6 +389,7 @@ func run(args []string) error {
 		fs.BoolVar(&a.Pick, "pick", false, "choose a backup instead of taking the newest")
 		fs.StringVar(&a.Only, "only", "", "restore only these parts, e.g. --only addon-settings,sound")
 		fs.StringVar(&a.Addons, "addons", "", "restore only these addons, e.g. --addons DBM,ElvUI (the others stay as they are)")
+		fs.BoolVar(&a.DryRun, "dry-run", false, "only list what the restore would change; change nothing")
 	}
 	if err := fs.Parse(args); err != nil {
 		return nil

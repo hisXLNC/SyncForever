@@ -2,9 +2,11 @@ package core
 
 import (
 	"archive/zip"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 // PartDiff says how one part of a backup differs from what is on this PC.
@@ -46,8 +48,17 @@ type AddonDiff struct {
 
 // Comparison says how a backup differs from this PC: per part (by 'set' name), and per addon.
 type Comparison struct {
-	Parts  map[string]*PartDiff `json:"parts"`
-	Addons []AddonDiff          `json:"addons"` // every addon the backup has, or a restore would remove
+	Parts     map[string]*PartDiff `json:"parts"`
+	Addons    []AddonDiff          `json:"addons"`     // every addon the backup has, or a restore would remove
+	AddonList []string             `json:"addon_list"` // addons that restoring the list of addons turns on or off
+	Newer     []NewerFile          `json:"newer"`      // files here changed after the backup was made, that a restore replaces
+}
+
+// NewerFile is a file on this PC changed after a backup was made, which restoring it would replace.
+type NewerFile struct {
+	Name string `json:"name"` // its name in the backup, without the leading WTF/
+	Part string `json:"part"`
+	When string `json:"when"` // when it was changed, in words
 }
 
 // CompareWith reports how a backup differs from this PC's settings. It reads only; nothing is
@@ -81,10 +92,19 @@ func (s *Session) CompareWith(snapshot string) (*Comparison, error) {
 		part := partOf(Category(arc))
 		return out[part] != nil && (part == "addon-settings" || part == "addon-files")
 	}
-	for _, part := range s.partsHere(manifest) {
+	for _, part := range s.offeredParts(manifest) {
 		out[part] = &PartDiff{Names: []string{}}
 		names[part] = map[string]bool{}
 	}
+	// The parts that are off unless chosen are compared too, so the player can choose them.
+	opt := s.Opt
+	opt.AddonList, opt.GameCaches = true, true
+	current, err := s.collect(opt)
+	if err != nil {
+		return nil, err
+	}
+	var newer []NewerFile
+	madeAt := time.Unix(manifest.Time, 0).Add(2 * time.Second)
 	note := func(arc string) {
 		part := partOf(Category(arc))
 		if out[part] == nil {
@@ -94,15 +114,30 @@ func (s *Session) CompareWith(snapshot string) (*Comparison, error) {
 		if addon := addonOf(arc); addon != "" {
 			names[part][addon] = true
 		}
+		if local, ok := current[arc]; ok {
+			if info, err := os.Stat(local); err == nil && info.ModTime().After(madeAt) {
+				newer = append(newer, NewerFile{Name: strings.TrimPrefix(arc, "WTF/"), Part: part,
+					When: ShortWhen(info.ModTime().Unix(), time.Now())})
+			}
+		}
 	}
-	current, err := s.collect(s.Opt)
 	if err != nil {
 		return nil, err
 	}
 	inBackup := map[string]bool{}
+	var addonList []string
 	for _, f := range entries {
-		if skipped(f.Name, s.Opt) || !s.inScope(f.Name) {
+		if skipped(f.Name, opt) || !s.inScope(f.Name) {
 			continue
+		}
+		if Category(f.Name) == "include_addon_list" {
+			theirs, _ := readZipFile(f)
+			mine := ""
+			if local, ok := current[f.Name]; ok {
+				data, _ := os.ReadFile(local)
+				mine = string(data)
+			}
+			addonList = append(addonList, addonListChanges(f.Name, mine, theirs)...)
 		}
 		inBackup[f.Name] = true
 		if name := addonOf(f.Name); name != "" && addonPart(f.Name) {
@@ -119,7 +154,8 @@ func (s *Session) CompareWith(snapshot string) (*Comparison, error) {
 		}
 	}
 	for arc := range current {
-		if !inBackup[arc] && (manifest.Account == "" || inAccount(arc, manifest.Account)) && !leftOutAddon(arc, manifest.Addons) {
+		if !inBackup[arc] && madeWith(manifest)[Category(arc)] && (manifest.Account == "" || inAccount(arc, manifest.Account)) &&
+			!leftOutAddon(arc, manifest.Addons) {
 			note(arc) // a restore would remove it
 			if name := addonOf(arc); name != "" && addonPart(arc) {
 				addons[name] = true
@@ -172,7 +208,14 @@ func (s *Session) CompareWith(snapshot string) (*Comparison, error) {
 	for name := range addons {
 		list = append(list, name)
 	}
-	result := &Comparison{Parts: out, Addons: []AddonDiff{}}
+	if addonList == nil {
+		addonList = []string{}
+	}
+	if newer == nil {
+		newer = []NewerFile{}
+	}
+	sort.Slice(newer, func(i, j int) bool { return newer[i].Name < newer[j].Name })
+	result := &Comparison{Parts: out, Addons: []AddonDiff{}, AddonList: addonList, Newer: newer}
 	for _, family := range AddonFamilies(list) {
 		diff := AddonDiff{Name: family.Name, Members: family.Members}
 		for _, member := range family.Members {

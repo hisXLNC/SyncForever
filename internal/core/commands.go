@@ -115,6 +115,14 @@ func (s *Session) requireGameClosed(settle bool) error {
 func (s *Session) changedSince(st state) (changed, known bool, err error) {
 	old := optionsFromMap(st.Opts, s.Opt)
 	old.Addons = st.Addons
+	// Before they were parts of their own, the list of addons came with addon settings, and the
+	// game's caches with WoW settings.
+	if _, ok := st.Opts["include_addon_list"]; !ok {
+		old.AddonList = old.AddonSettings && len(old.Addons) == 0
+	}
+	if _, ok := st.Opts["include_game_caches"]; !ok {
+		old.GameCaches = old.GameSettings
+	}
 	_, legacy := st.Opts[legacyConfigKey]
 	_, current := st.Opts["include_graphics"]
 	legacy = legacy && !current
@@ -332,7 +340,7 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 			from += " (the main PC)"
 		}
 		list = append(list, BackupInfo{Path: snaps[i], When: LongWhen(m.Time), Time: m.Time, Age: HumanAge(m.Time), PC: m.PC,
-			Size: size, Files: m.Files, Parts: s.partsHere(m), Main: isMain,
+			Size: size, Files: m.Files, Parts: s.offeredParts(m), Main: isMain,
 			Label: fmt.Sprintf("%s  -  %s, from %s, %s", LongWhen(m.Time), HumanAge(m.Time), from, size)})
 	}
 	inCloud := map[string]bool{}
@@ -355,7 +363,7 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 		}
 		info, _ := os.Stat(copies[i])
 		list = append(list, BackupInfo{Path: copies[i], When: LongWhen(m.Time), Time: m.Time, Age: HumanAge(m.Time), PC: m.PC,
-			Size: HumanSize(info.Size()), Files: m.Files, Local: true, Parts: s.partsHere(m),
+			Size: HumanSize(info.Size()), Files: m.Files, Local: true, Parts: s.offeredParts(m),
 			Label: fmt.Sprintf("%s  -  %s, kept on this PC only, %s", LongWhen(m.Time), HumanAge(m.Time), HumanSize(info.Size()))})
 	}
 	undo := s.LocalBackupList()
@@ -366,17 +374,21 @@ func (s *Session) RestoreChoices() ([]BackupInfo, error) {
 		}
 		info, _ := os.Stat(undo[i])
 		list = append(list, BackupInfo{Path: undo[i], When: LongWhen(m.Time), Time: m.Time, Age: HumanAge(m.Time), PC: m.PC,
-			Size: HumanSize(info.Size()), Files: m.Files, Undo: true, Parts: s.partsHere(m),
+			Size: HumanSize(info.Size()), Files: m.Files, Undo: true, Parts: s.offeredParts(m),
 			Label: fmt.Sprintf("Undo: this PC's settings from before a restore on %s (%s)", LongWhen(m.Time), HumanAge(m.Time))})
 	}
 	return list, nil
 }
 
+// restoreAndShare is a restore the player asked for: it asks before replacing files changed after
+// the backup was made, and then shares the result with the other PCs.
 func (s *Session) restoreAndShare(chosen, latest string) error {
+	s.askIfNewer = true
+	defer func() { s.askIfNewer = false }()
 	if len(s.Only) > 0 || len(s.OnlyAddons) > 0 {
 		return s.restoreParts(chosen)
 	}
-	if err := s.doRestore(chosen); err != nil {
+	if err := s.doRestore(chosen); err != nil || s.DryRun {
 		return err
 	}
 	if s.Follows() {
@@ -386,9 +398,17 @@ func (s *Session) restoreAndShare(chosen, latest string) error {
 	if chosen != latest {
 		// These settings are now the ones wanted everywhere, so make them the newest backup.
 		s.say("Saving these settings as the newest backup so your other PCs get them too.")
-		return s.doBackup(nil)
+		return s.shareRestore()
 	}
 	return nil
+}
+
+// shareRestore backs up what a restore put on this PC, so the other PCs get it too. The note the
+// in-game addon shows still says a restore happened.
+func (s *Session) shareRestore() error {
+	s.sharing = true
+	defer func() { s.sharing = false }()
+	return s.doBackup(nil)
 }
 
 // latestSnapshot is the newest backup this PC goes by: with a main PC, the main PC's newest.
@@ -492,7 +512,7 @@ func (s *Session) restoreParts(chosen string) error {
 		case s.OnlyMine() && SharedPart(name):
 			return errf("%s is shared by everyone on this PC, so it isn't synced while SyncForever syncs only your "+
 				"WoW account (%s).", capitalize(OptionLabel[name]), s.Cfg.Account)
-		case !s.Opt.Get(name):
+		case !s.Opt.Get(name) && !OptInPart(name):
 			return errf("%s is switched off, so it can't be restored. Switch it on first.", capitalize(OptionLabel[name]))
 		case !inBackup[name]:
 			return errf("That backup has no %s in it. Nothing was restored.", OptionLabel[name])
@@ -509,14 +529,16 @@ func (s *Session) restoreParts(chosen string) error {
 	}
 	s.Opt = optionsFromMap(flags, Options{Keep: full.Keep, Main: full.Main, Addons: pick})
 	if len(s.Only) > 0 {
-		s.say("Restoring only: %s.", strings.Join(names, ", "))
+		if !s.DryRun {
+			s.say("Restoring only: %s.", strings.Join(names, ", "))
+		}
 	}
 	if len(addons) > 0 {
 		s.say("Restoring only these addons: %s. Other addons stay as they are on this PC.", strings.Join(addons, ", "))
 	}
 	err = s.doRestore(chosen)
 	s.Opt = full
-	if err != nil {
+	if err != nil || s.DryRun {
 		return err
 	}
 	if s.Follows() {
@@ -525,9 +547,22 @@ func (s *Session) restoreParts(chosen string) error {
 	}
 	// Until the mix is backed up, this PC no longer matches any backup as a whole.
 	st := s.loadState()
-	writeJSON(s.stateFile(), state{LastSnapshot: st.LastSnapshot, Opts: s.Opt.Map(), Addons: s.Opt.Addons})
+	writeJSON(s.stateFile(), state{LastSnapshot: st.LastSnapshot, Opts: s.Opt.Map(), Addons: s.Opt.Addons,
+		RestoredAt: st.RestoredAt, RestoredFrom: st.RestoredFrom, RestoredBackup: st.RestoredBackup})
 	s.say("Saving this PC's settings as the newest backup so your other PCs get the same mix.")
-	return s.doBackup(nil)
+	return s.shareRestore()
+}
+
+// offeredParts lists the parts a restore of a backup can put back: the ones switched on here,
+// and the ones that are off unless chosen (the list of addons that are on, the game's caches).
+func (s *Session) offeredParts(m *Manifest) []string {
+	out := []string{}
+	for _, name := range BackupKinds(m) {
+		if s.eff(s.Opt).Get(name) || OptInPart(name) {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // partsHere lists what a backup holds that is also switched on on this PC.
@@ -551,6 +586,14 @@ func BackupKinds(m *Manifest) []string {
 	}
 	if _, ok := m.Opts["include_graphics"]; !ok {
 		has["graphics"], has["sound"] = m.Opts[legacyConfigKey], m.Opts[legacyConfigKey]
+	}
+	// Before they were parts of their own, the list of addons came with addon settings, and the
+	// game's caches with WoW settings.
+	if _, ok := m.Opts["include_addon_list"]; !ok {
+		has["addon-list"] = has["addon-settings"] && len(m.Addons) == 0
+	}
+	if _, ok := m.Opts["include_game_caches"]; !ok {
+		has["game-caches"] = has["game-settings"]
 	}
 	for _, root := range m.Roots {
 		if root == "AddOns" {
@@ -1274,6 +1317,7 @@ type Args struct {
 	Count    int    // keep
 	Only     string // restore: only these parts, e.g. "addon-settings,sound"
 	Addons   string // restore: only these addons, e.g. "DBM,ElvUI"
+	DryRun   bool   // restore: only say what would change
 }
 
 // Commands are the names Run understands.
@@ -1308,6 +1352,7 @@ func (a *App) Run(command string, args Args) error {
 		if args.Addons != "" {
 			s.OnlyAddons = strings.Split(args.Addons, ",")
 		}
+		s.DryRun = args.DryRun
 		err = s.Restore(args.Pick)
 	case "undo":
 		err = s.Undo()

@@ -28,6 +28,8 @@
   --crit-soft:color-mix(in srgb,var(--crit) 8%,transparent);
   --crit-line:color-mix(in srgb,var(--crit) 40%,transparent);
   --crit-raised:color-mix(in srgb,var(--crit) 14%,var(--surface));
+  --warn-soft:color-mix(in srgb,var(--warn) 8%,transparent);
+  --warn-line:color-mix(in srgb,var(--warn) 40%,transparent);
   --knob:#c9cfdb;
   /* Depth: one shadow under blocks, one under dialogs, the dimmed page behind a dialog. */
   --sh-1:0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px rgba(0,0,0,.25);
@@ -260,6 +262,8 @@ button.x:hover:not(:disabled){color:var(--ink);background:var(--raised)}
 .part em,.item em{font-style:normal;font-weight:400;font-size:var(--t-xs);color:var(--faint)}
 .part em.diff,.item em.diff{color:var(--accent)}
 #partDiff,.parts small{display:block;color:var(--muted);font-size:var(--t-s);margin-top:var(--sp-3);overflow-wrap:anywhere}
+.caution{color:var(--ink2);font-size:var(--t-s);margin-top:var(--sp-4);white-space:pre-wrap;overflow-wrap:anywhere;
+  background:var(--warn-soft);border:1px solid var(--warn-line);border-radius:var(--r-m);padding:var(--sp-4) var(--sp-5)}
 .choice{display:flex;width:100%;justify-content:flex-start;text-align:left;margin-top:var(--sp-3);padding:var(--sp-4) var(--sp-6)}
 .path{background:var(--field);border:1px solid var(--line);border-radius:var(--r-m);padding:var(--sp-3) var(--sp-5);overflow-wrap:anywhere}
 .folderok{display:flex;align-items:center;gap:var(--sp-2);color:var(--good);font-size:var(--t-s)}
@@ -353,7 +357,9 @@ button.x:hover:not(:disabled){color:var(--ink);background:var(--raised)}
       <h2>All your PCs <span class="note">· changing these changes every PC</span></h2>
     <div class="opts">
         <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-puzzle"/></svg></span><span class="txt"><b>Addon settings</b><small>Every addon's saved settings and profiles</small></span><input type="checkbox" class="switch" data-opt="addon-settings"></label>
-        <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-keys"/></svg></span><span class="txt"><b>WoW settings</b><small>Keybinds, macros, interface, chat and layout</small></span><input type="checkbox" class="switch" data-opt="game-settings"></label>
+        <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-keys"/></svg></span><span class="txt"><b>WoW settings</b><small>The game's own saved settings, like Edit Mode layouts</small></span><input type="checkbox" class="switch" data-opt="game-settings"></label>
+        <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-puzzle"/></svg></span><span class="txt"><b>Which addons are on</b><small>The addon list of each character. Off: each PC keeps its own</small></span><input type="checkbox" class="switch" data-opt="addon-list"></label>
+        <label class="opt" title="The game keeps these on its server too and rebuilds them when you log in"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-keys"/></svg></span><span class="txt"><b>Game caches</b><small>Keybinds, macros, chat and layout. The game keeps these on its server too, so best left off</small></span><input type="checkbox" class="switch" data-opt="game-caches"></label>
         <label class="opt" title="Leave off if your PCs have different screens"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg></span><span class="txt"><b>Graphics</b><small>Resolution and quality. Leave off if your PCs have different screens</small></span><input type="checkbox" class="switch" data-opt="graphics"></label>
         <label class="opt" title="Which speakers or headset to use stays as each PC has it"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-sound"/></svg></span><span class="txt"><b>Sound</b><small>Volume and sound options. Your speakers stay as each PC has them</small></span><input type="checkbox" class="switch" data-opt="sound"></label>
         <label class="opt"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg></span><span class="txt"><b>Installed addons</b><small>The addons themselves. Makes backups much larger</small></span><input type="checkbox" class="switch" data-opt="addon-files"></label>
@@ -495,7 +501,14 @@ button.x:hover:not(:disabled){color:var(--ink);background:var(--raised)}
   <div class="parts" id="restoreParts" hidden>
     <div class="group">What to restore</div>
     <div class="chips" id="partChips"></div>
+    <div id="extraParts" hidden>
+      <div class="group">Advanced</div>
+      <small>Usually best left unticked. The game keeps its own copy of its caches, and each PC can have its own addons on.</small>
+      <div class="chips" id="extraChips"></div>
+    </div>
     <div id="partDiff"></div>
+    <div class="caution" id="newerNote" hidden></div>
+    <div class="caution" id="listNote" hidden></div>
     <div id="restoreAddons" hidden>
       <div class="group">Addons</div>
       <div class="row spaced below"><input type="text" id="raSearch" spellcheck="false" placeholder="Find an addon" aria-label="Find an addon to restore"><button class="small" id="raToggle">Untick all</button></div>
@@ -504,7 +517,7 @@ button.x:hover:not(:disabled){color:var(--ink);background:var(--raised)}
     <small id="partNote"></small>
   </div>
   <div class="error" id="restoreError" role="alert"></div>
-  <div class="buttons"><button id="restoreCancel">Cancel</button><button class="primary" id="restoreGo" disabled>Restore</button></div>
+  <div class="buttons"><button id="restoreCancel">Cancel</button><button id="restoreDry" disabled title="Lists every file a restore would change, in Activity. Nothing is changed">List what would change</button><button class="primary" id="restoreGo" disabled>Restore</button></div>
 </div></div>
 
 <div class="shade" id="browse"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="bt">
@@ -817,12 +830,16 @@ $("addonsSave").onclick = async () => {
 // ---- restore
 let chosenBackup = "", chosenParts = [];
 const partNames = {"addon-settings": "Addon settings", "game-settings": "WoW settings", "graphics": "Graphics",
-  "sound": "Sound", "addon-files": "Installed addons"};
+  "sound": "Sound", "addon-files": "Installed addons", "addon-list": "Which addons are on", "game-caches": "Game caches"};
+// Parts left out of a restore unless their switch is on or they are ticked.
+const optInParts = ["addon-list", "game-caches"];
+function switchedOn(name) { const st = state && state.status; return !!(st && st.switches && st.switches[name]); }
+function defaultParts() { return chosenParts.filter(p => !optInParts.includes(p) || switchedOn(p)); }
 function followsMain() { const st = state && state.status; return !!(st && st.main && !st.is_main); }
 // The addons in the chosen backup, and which of them are ticked (all of them at first).
 let restoreAddons = [], addonsTicked = new Set();
 const addonParts = ["addon-settings", "addon-files"];
-function pickedParts() { return [...document.querySelectorAll("#partChips input:checked")].map(i => i.value); }
+function pickedParts() { return [...document.querySelectorAll("#partChips input:checked, #extraChips input:checked")].map(i => i.value); }
 function addonsShown() { return restoreAddons.length > 0 && pickedParts().some(p => addonParts.includes(p)); }
 // What a restore puts back: the parts, and the addons when only some are ticked.
 function restoreChoice() {
@@ -834,16 +851,33 @@ function restoreChoice() {
   return {parts, addons};
 }
 function partsChanged() {
+  showCautions();
   const {parts, addons} = restoreChoice(), shown = addonsShown();
   $("restoreAddons").hidden = !shown;
   $("raToggle").textContent = addonsTicked.size === restoreAddons.length ? "Untick all" : "Tick all";
-  const allParts = parts.length === chosenParts.length, allAddons = !shown || addonsTicked.size === restoreAddons.length;
-  $("restoreGo").disabled = !chosenBackup || parts.length === 0 || comparing;
+  const allParts = sameParts(parts, defaultParts()), allAddons = !shown || addonsTicked.size === restoreAddons.length;
+  $("restoreGo").disabled = $("restoreDry").disabled = !chosenBackup || parts.length === 0 || comparing;
   const mix = followsMain() ? "." : ", and this mix becomes your newest backup.";
   $("partNote").textContent = parts.length === 0 ? (pickedParts().length ? "Tick at least one addon." : "Tick at least one part.") :
-    allParts && allAddons ? "Everything in this backup is restored." :
+    allParts && allAddons ? (parts.length === chosenParts.length ? "Everything in this backup is restored." : "Everything ticked is restored.") :
     allParts && addons.length ? "Only the ticked addons are restored. Other addons stay as they are on this PC" + mix :
     "Only what's ticked is restored. The rest stays as it is on this PC" + mix;
+}
+function sameParts(a, b) { return a.length === b.length && a.every(p => b.includes(p)); }
+// Warnings from the comparison that concern what is ticked: files changed here after the backup
+// was made, and addons a restore would switch on or off.
+let compared = null;
+function showCautions() {
+  const parts = pickedParts(), newer = ((compared && compared.newer) || []).filter(f => parts.includes(f.part));
+  $("newerNote").hidden = newer.length === 0;
+  $("newerNote").textContent = newer.length === 0 ? "" :
+    (newer.length === 1 ? "1 file on this PC was" : newer.length + " files on this PC were") + " changed after this backup was made, so restoring replaces newer settings:\n" +
+    newer.slice(0, 6).map(f => "  " + f.name + " (" + f.when + ")").join("\n") + (newer.length > 6 ? "\n  and " + (newer.length - 6) + " more" : "") +
+    "\nYou'll be asked before anything is replaced, and a full copy of your WTF folder is saved first.";
+  const list = parts.includes("addon-list") ? ((compared && compared.addon_list) || []) : [];
+  $("listNote").hidden = list.length === 0;
+  $("listNote").textContent = list.length === 0 ? "" : "This changes which addons are on:\n" +
+    list.slice(0, 12).map(line => "  " + line).join("\n") + (list.length > 12 ? "\n  and " + (list.length - 12) + " more" : "");
 }
 function showRestoreAddons(list) {
   restoreAddons = list; addonsTicked = new Set(list.map(a => a.name)); $("raSearch").value = "";
@@ -872,12 +906,16 @@ $("raToggle").onclick = () => {
   partsChanged();
 };
 function showParts(parts, path) {
-  chosenParts = parts;
-  $("partChips").replaceChildren(...parts.map(name => {
-    const box = el("input", {type: "checkbox", value: name, checked: true});
+  chosenParts = parts; compared = null;
+  const chip = name => {
+    const box = el("input", {type: "checkbox", value: name, checked: !optInParts.includes(name) || switchedOn(name)});
     box.onchange = partsChanged;
     return el("label", {className: "part"}, box, partNames[name] || name, el("em", {id: "diff-" + name}));
-  }));
+  };
+  const extra = parts.filter(p => optInParts.includes(p));
+  $("partChips").replaceChildren(...parts.filter(p => !optInParts.includes(p)).map(chip));
+  $("extraChips").replaceChildren(...extra.map(chip));
+  $("extraParts").hidden = extra.length === 0;
   $("restoreParts").hidden = parts.length === 0;
   restoreAddons = []; addonsTicked = new Set(); $("raList").replaceChildren();
   $("partDiff").textContent = "Comparing with this PC...";
@@ -892,7 +930,7 @@ async function compare(path) {
   try { data = await api("/api/compare?path=" + encodeURIComponent(path)); }
   catch (err) { data = null; }
   if (path !== chosenBackup) return; // another backup was picked meanwhile; its own compare finishes up
-  comparing = false; partsChanged();
+  comparing = false; compared = data; partsChanged();
   if (!data) { $("partDiff").textContent = ""; return; }
   let total = 0; const addons = new Set();
   for (const [name, d] of Object.entries(data.parts || {})) {
@@ -945,12 +983,21 @@ $("restore").onclick = async () => {
   } catch (err) { $("restoreList").replaceChildren(); $("restoreError").textContent = err.message; }
 };
 $("restoreCancel").onclick = () => show("restoreBox", false);
-$("restoreGo").onclick = () => {
+function restoreRequest() {
   const {parts, addons} = restoreChoice(), request = {path: chosenBackup};
-  if (parts.length < chosenParts.length) request.value = parts.join(",");
+  if (!sameParts(parts, defaultParts())) request.value = parts.join(",");
   if (addons.length) request.addons = addons.join(",");
+  return request;
+}
+$("restoreGo").onclick = () => {
+  const request = restoreRequest();
   show("restoreBox", false);
   act("restore", request);
+};
+$("restoreDry").onclick = () => {
+  const request = Object.assign(restoreRequest(), {dry: true});
+  show("restoreBox", false);
+  act("restore", request); showTab("activity");
 };
 
 // ---- settings

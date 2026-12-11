@@ -156,6 +156,11 @@ type Options struct {
 	Graphics      bool
 	Sound         bool
 	AddonFiles    bool
+	// AddonList is the list of which addons are on for each character (AddOns.txt), and
+	// GameCaches the game's own caches of what it also keeps on its server (keybinds, macros,
+	// chat and layout). Both are off unless chosen: restoring old copies of them goes wrong.
+	AddonList  bool
+	GameCaches bool
 	// Addons are the only addons synced (their settings, and the addons themselves if installed
 	// addons are synced). Empty means every addon.
 	Addons []string
@@ -168,16 +173,22 @@ type Options struct {
 }
 
 // The switches, by the name used with the 'set' command, in display order.
-var OptionNames = []string{"addon-settings", "game-settings", "graphics", "sound", "addon-files"}
+var OptionNames = []string{"addon-settings", "game-settings", "graphics", "sound", "addon-files", "addon-list", "game-caches"}
 
 var optionKeys = map[string]string{
 	"addon-settings": "include_addon_settings", "game-settings": "include_game_settings",
 	"graphics": "include_graphics", "sound": "include_sound", "addon-files": "include_addons",
+	"addon-list": "include_addon_list", "game-caches": "include_game_caches",
 }
+
+// OptInPart says whether a part is off unless chosen, even in a restore: a restore leaves it
+// alone unless it is ticked.
+func OptInPart(name string) bool { return name == "addon-list" || name == "game-caches" }
 
 var optionAliases = map[string]string{
 	"addons": "addon-files", "addonsettings": "addon-settings", "gamesettings": "game-settings",
 	"wow-settings": "game-settings", "addon-install": "addon-files", "audio": "sound",
+	"addons.txt": "addon-list", "enabled-addons": "addon-list", "caches": "game-caches", "game-cache": "game-caches",
 }
 
 var OptionHelp = map[string]string{
@@ -186,12 +197,15 @@ var OptionHelp = map[string]string{
 	"graphics":       "resolution, quality and display settings (from Config.wtf)",
 	"sound":          "volume levels and sound options (from Config.wtf)",
 	"addon-files":    "the addons themselves, so a new PC needs no addon installs (much larger backups)",
+	"addon-list":     "which addons are on for each character (AddOns.txt); off unless you choose it",
+	"game-caches":    "advanced: the game's caches of keybinds, macros, chat and layout, which it also keeps on its server; off unless you choose it",
 }
 
 // OptionLabel names each part in plain words.
 var OptionLabel = map[string]string{
 	"addon-settings": "addon settings", "game-settings": "WoW settings", "graphics": "graphics",
-	"sound": "sound", "addon-files": "installed addons",
+	"sound": "sound", "addon-files": "installed addons", "addon-list": "the list of which addons are on",
+	"game-caches": "game caches",
 }
 
 func defaultOptions() Options {
@@ -201,7 +215,8 @@ func defaultOptions() Options {
 // Map gives the switches under the names they are stored by.
 func (o Options) Map() map[string]bool {
 	return map[string]bool{"include_addon_settings": o.AddonSettings, "include_game_settings": o.GameSettings,
-		"include_graphics": o.Graphics, "include_sound": o.Sound, "include_addons": o.AddonFiles}
+		"include_graphics": o.Graphics, "include_sound": o.Sound, "include_addons": o.AddonFiles,
+		"include_addon_list": o.AddonList, "include_game_caches": o.GameCaches}
 }
 
 func optionsFromMap(m map[string]bool, base Options) Options {
@@ -222,6 +237,8 @@ func optionsFromMap(m map[string]bool, base Options) Options {
 	set("include_graphics", &base.Graphics)
 	set("include_sound", &base.Sound)
 	set("include_addons", &base.AddonFiles)
+	set("include_addon_list", &base.AddonList)
+	set("include_game_caches", &base.GameCaches)
 	return base
 }
 
@@ -230,7 +247,7 @@ const legacyConfigKey = "include_config_wtf"
 
 // anyOn reports whether at least one kind of file is switched on.
 func (o Options) anyOn() bool {
-	return o.AddonSettings || o.GameSettings || o.Graphics || o.Sound || o.AddonFiles
+	return o.AddonSettings || o.GameSettings || o.Graphics || o.Sound || o.AddonFiles || o.AddonList || o.GameCaches
 }
 
 // Get reports whether the switch with the given 'set' name is on.
@@ -299,6 +316,10 @@ type state struct {
 	LastSnapshot string          `json:"last_snapshot"`
 	Opts         map[string]bool `json:"opts"`
 	Addons       []string        `json:"addons,omitempty"` // the only addons synced then; none means all
+	// The last restore on this PC, for the note the in-game addon shows.
+	RestoredAt     int64  `json:"restored_at,omitempty"`
+	RestoredFrom   string `json:"restored_from,omitempty"`   // the PC whose backup it was
+	RestoredBackup int64  `json:"restored_backup,omitempty"` // when that backup was made
 }
 
 func readJSON(path string, into any) bool {

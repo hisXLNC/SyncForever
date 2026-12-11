@@ -22,7 +22,10 @@ type Session struct {
 	Opt        Options
 	Only       []string // a restore puts back only these parts (by 'set' name); empty means all
 	OnlyAddons []string // a restore puts back only these addons' settings and files; empty means all
+	DryRun     bool     // a restore only says what it would change
 	remote     *remoteState
+	askIfNewer bool // a restore the player started asks before replacing files changed after the backup
+	sharing    bool // the backup being made shares a restore with the other PCs
 }
 
 type root struct{ Name, Dir string }
@@ -218,9 +221,24 @@ func Category(arc string) string {
 		return "include_addon_settings"
 	}
 	if name == "addons.txt" {
-		return "include_addon_settings" // which addons are enabled per character
+		return "include_addon_list" // which addons are on for each character
+	}
+	if IsGameCache(name) {
+		return "include_game_caches"
 	}
 	return "include_game_settings"
+}
+
+// IsGameCache says whether a file in WTF is one of the game's caches of what it also keeps on
+// its server, checked against cache.md5. Putting back an old copy clashes with the server's
+// copy, so these are only restored when chosen.
+func IsGameCache(name string) bool {
+	name = strings.ToLower(name[strings.LastIndex(name, "/")+1:])
+	switch name {
+	case "config-cache.wtf", "bindings-cache.wtf", "macros-cache.txt", "chat-cache.txt", "layout-local.txt", "cache.md5":
+		return true
+	}
+	return strings.HasPrefix(name, "edit-mode-cache-") || strings.HasPrefix(name, "flagged-cache-")
 }
 
 func skipped(arc string, opt Options) bool {
@@ -562,7 +580,9 @@ func prune(folder string, keep int, except string) {
 }
 
 func (s *Session) saveState(digest, snapshotName string) error {
-	return writeJSON(s.stateFile(), state{LastHash: digest, LastSnapshot: snapshotName, Opts: s.Opt.Map(), Addons: s.Opt.Addons})
+	old := s.loadState()
+	return writeJSON(s.stateFile(), state{LastHash: digest, LastSnapshot: snapshotName, Opts: s.Opt.Map(), Addons: s.Opt.Addons,
+		RestoredAt: old.RestoredAt, RestoredFrom: old.RestoredFrom, RestoredBackup: old.RestoredBackup})
 }
 
 func (s *Session) loadState() state {
@@ -585,9 +605,15 @@ func (s *Session) writeStatus(action, sourcePC string) {
 	if err != nil {
 		return
 	}
+	restore := ""
+	if st := s.loadState(); st.RestoredAt != 0 {
+		// The last restore stays in the note after later backups, so the game can still show it.
+		restore = fmt.Sprintf("\t[\"lastRestore\"] = %d,\n\t[\"lastRestoreFrom\"] = \"%s\",\n\t[\"lastRestoreBackup\"] = %d,\n",
+			st.RestoredAt, SafeName(st.RestoredFrom), st.RestoredBackup)
+	}
 	body := fmt.Sprintf("SyncForeverDB = {\n\t[\"lastSync\"] = %d,\n\t[\"lastAction\"] = \"%s\",\n"+
-		"\t[\"lastPC\"] = \"%s\",\n\t[\"thisPC\"] = \"%s\",\n\t[\"snapshots\"] = %d,\n}\n",
-		time.Now().Unix(), action, SafeName(sourcePC), SafeName(s.Cfg.PCName), s.snapshotCount())
+		"\t[\"lastPC\"] = \"%s\",\n\t[\"thisPC\"] = \"%s\",\n\t[\"snapshots\"] = %d,\n%s}\n",
+		time.Now().Unix(), action, SafeName(sourcePC), SafeName(s.Cfg.PCName), s.snapshotCount(), restore)
 	for _, entry := range entries {
 		// On a PC several people play on, the note is only for the account synced.
 		if entry.IsDir() && entry.Name() != "SavedVariables" && (!s.OnlyMine() || strings.EqualFold(entry.Name(), s.Cfg.Account)) {
@@ -644,7 +670,11 @@ func (s *Session) doBackup(p *picture) error {
 	}
 	s.keepLocalCopy(target)
 	s.copyToExtra(target)
-	s.writeStatus("backup", s.Cfg.PCName)
+	if s.sharing {
+		s.writeStatus("restore", s.loadState().RestoredFrom)
+	} else {
+		s.writeStatus("backup", s.Cfg.PCName)
+	}
 	info, _ := os.Stat(target)
 	where := ""
 	if !s.usesWebDAV() {
@@ -784,6 +814,70 @@ func (s *Session) doRestore(snapshot string) error {
 		return err
 	}
 	current := currentPicture.files
+	// What the restore would do, worked out before anything is touched.
+	made := madeWith(manifest)
+	wanted := map[string]bool{}
+	crcs := map[string]uint32{}
+	var chosenNames []string
+	for _, f := range chosen {
+		wanted[f.Name] = true
+		crcs[f.Name] = f.CRC32
+		chosenNames = append(chosenNames, f.Name)
+	}
+	var removals []string
+	for _, arc := range sortedKeys(current) {
+		if !made[Category(arc)] {
+			continue // the backup was made without this kind of file; leave this PC's alone
+		}
+		if manifest.Account != "" && !inAccount(arc, manifest.Account) {
+			continue // the backup holds only one account's settings; leave everything else alone
+		}
+		if leftOutAddon(arc, manifest.Addons) {
+			continue // the backup was made with only some addons; leave the others alone
+		}
+		if snapRoots[strings.SplitN(arc, "/", 2)[0]] && !wanted[arc] {
+			removals = append(removals, arc)
+		}
+	}
+	plan := s.planRestore(manifest, chosenNames, crcs, current, removals)
+	for _, f := range entries {
+		lower := strings.ToLower(f.Name)
+		switch {
+		case strings.HasSuffix(lower, ".bak") || strings.HasSuffix(lower, ".old"):
+			plan.oldLeft++
+		case Category(f.Name) == "include_game_caches" && !wanted[f.Name] && s.inScope(f.Name):
+			plan.cachesLeft++
+		}
+	}
+	for _, f := range chosen {
+		if Category(f.Name) == "include_addon_list" {
+			theirs, _ := readZipFile(f)
+			mine, _ := os.ReadFile(current[f.Name])
+			plan.addonList = append(plan.addonList, addonListChanges(f.Name, string(mine), theirs)...)
+		}
+	}
+	if s.DryRun {
+		changes := map[string]int{}
+		if len(applyKinds) > 0 {
+			mineValues, err := s.configValues(s.Opt)
+			if err != nil {
+				return err
+			}
+			for kind := range applyKinds {
+				changes[kind] = configDifferences(configValues, mineValues, kind)
+			}
+		}
+		s.sayPlan(manifest, plan, changes)
+		return nil
+	}
+	if s.askIfNewer && len(plan.newer) > 0 {
+		if err := s.newerQuestion(manifest, plan); err != nil {
+			return err
+		}
+	}
+	if _, err := s.copyWholeWTF(); err != nil {
+		return errf("Couldn't save a full copy of your WTF folder first (%v), so nothing was restored.", err)
+	}
 	if !currentPicture.empty() { // keep a local copy of what is about to be replaced
 		saved, err := s.writeSnapshot(currentPicture, s.LocalBackups(), s.Opt)
 		if err != nil {
@@ -810,10 +904,8 @@ func (s *Session) doRestore(snapshot string) error {
 		return err
 	}
 
-	wanted := map[string]bool{}
 	var leftAlone, damaged []string
 	for _, f := range chosen {
-		wanted[f.Name] = true
 		parts := strings.SplitN(f.Name, "/", 2)
 		rootDir := s.rootDir(parts[0])
 		dest := filepath.Join(rootDir, filepath.FromSlash(parts[1]))
@@ -853,40 +945,25 @@ func (s *Session) doRestore(snapshot string) error {
 			len(damaged), filepath.Dir(s.WtfDir()), damaged[0])
 	}
 	// Remove what the backup doesn't have only after everything new is safely in place.
-	madeWith := map[string]bool{"include_addon_settings": true, "include_game_settings": true,
-		"include_addons": false}
-	for _, name := range manifestRoots {
-		if name == "AddOns" {
-			madeWith["include_addons"] = true
-		}
-	}
-	for key, value := range manifest.Opts {
-		madeWith[key] = value
-	}
-	for _, arc := range sortedKeys(current) {
-		if !madeWith[Category(arc)] {
-			continue // the backup was made without this kind of file; leave this PC's alone
-		}
-		if manifest.Account != "" && !inAccount(arc, manifest.Account) {
-			continue // the backup holds only one account's settings; leave everything else alone
-		}
-		if leftOutAddon(arc, manifest.Addons) {
-			continue // the backup was made with only some addons; leave the others alone
-		}
-		if snapRoots[strings.SplitN(arc, "/", 2)[0]] && !wanted[arc] {
-			if isReadOnly(current[arc]) || os.Remove(current[arc]) != nil {
-				leftAlone = append(leftAlone, arc)
-			}
+	for _, arc := range removals {
+		if isReadOnly(current[arc]) || os.Remove(current[arc]) != nil {
+			leftAlone = append(leftAlone, arc)
 		}
 	}
 	after, err := s.look(s.Opt)
 	if err != nil {
 		return err
 	}
+	st := s.loadState()
+	st.RestoredAt, st.RestoredFrom, st.RestoredBackup = time.Now().Unix(), manifest.PC, manifest.Time
+	writeJSON(s.stateFile(), st)
 	if err := s.saveState(after.digest, base); err != nil {
 		return err
 	}
 	s.writeStatus("restore", manifest.PC)
+	for _, line := range plan.addonList {
+		s.say("  Addon now %s", line)
+	}
 	skippedWanted := 0
 	for _, name := range leftAlone {
 		if wanted[name] {

@@ -314,8 +314,11 @@ func (p *pc) installGame() {
 }
 
 // outsideSettings is everything in the game folder except the WTF settings folder.
+// The full copies of WTF made before each restore are left out too.
 func (p *pc) outsideSettings() map[string]string {
-	return filter(tree(p.game), func(k string) bool { return !strings.HasPrefix(k, "WTF/") })
+	return filter(tree(p.game), func(k string) bool {
+		return !strings.HasPrefix(k, "WTF/") && !strings.HasPrefix(k, core.PreRestorePrefix)
+	})
 }
 
 func (p *pc) run(command string, args ...core.Args) error {
@@ -402,6 +405,11 @@ func filter(files map[string]string, keep func(string) bool) map[string]string {
 }
 
 // withoutStatus is a file tree minus SyncForever's own status note, which it is allowed to write.
+// withoutCopies leaves out the full copies of WTF made before each restore.
+func withoutCopies(files map[string]string) map[string]string {
+	return filter(files, func(k string) bool { return !strings.HasPrefix(k, core.PreRestorePrefix) })
+}
+
 func withoutStatus(files map[string]string) map[string]string {
 	return filter(files, func(k string) bool { return !strings.HasSuffix(k, "SavedVariables/SyncForever.lua") })
 }

@@ -105,7 +105,7 @@ func nothingToSyncIsReported(t *T) {
 // ====================================================================== choosing what to sync
 
 const (
-	binds   = account + "/bindings-cache.wtf"
+	binds   = saved + "/Blizzard_Console.lua" // a WoW setting that isn't one of the game's caches
 	addonSV = saved + "/Bartender.lua"
 	blizz   = saved + "/Blizzard_EditMode.lua"
 	enabled = account + "/Realm/Char/AddOns.txt"
@@ -143,13 +143,16 @@ func filesAreSortedIntoTheRightChoice(t *T) {
 		"WTF/Config.wtf": "include_graphics",
 		"WTF/Account/X/SavedVariables/Details.lua":            "include_addon_settings",
 		"WTF/Account/X/Realm/Char/SavedVariables/Details.lua": "include_addon_settings",
-		"WTF/Account/X/Realm/Char/AddOns.txt":                 "include_addon_settings",
+		"WTF/Account/X/Realm/Char/AddOns.txt":                 "include_addon_list",
 		"WTF/Account/X/SavedVariables/Blizzard_EditMode.lua":  "include_game_settings",
-		"WTF/Account/X/bindings-cache.wtf":                    "include_game_settings",
-		"WTF/Account/X/macros-cache.txt":                      "include_game_settings",
-		"WTF/Account/X/config-cache.wtf":                      "include_game_settings",
-		"WTF/Account/X/Realm/Char/layout-local.txt":           "include_game_settings",
+		"WTF/Account/X/bindings-cache.wtf":                    "include_game_caches",
+		"WTF/Account/X/macros-cache.txt":                      "include_game_caches",
+		"WTF/Account/X/config-cache.wtf":                      "include_game_caches",
+		"WTF/Account/X/Realm/Char/layout-local.txt":           "include_game_caches",
 		"AddOns/Details/Details.toc":                          "include_addons",
+		"WTF/Account/X/SavedVariables/Blizzard_Console.lua":   "include_game_settings",
+		"WTF/Account/X/Realm/Char/edit-mode-cache-Char.txt":   "include_game_caches",
+		"WTF/Account/X/flagged-cache-x.txt":                   "include_game_caches",
 	} {
 		check(t, core.Category(arc) == expected, "%s was sorted under %s", arc, core.Category(arc))
 	}
@@ -161,7 +164,8 @@ func addonSettingsOnly(t *T) {
 	a.set("game-settings", "off")
 	syncBoth(e, a, b)
 	names := newestNames(e)
-	check(t, has(names, addonSV) && has(names, enabled), "addon settings are missing from the backup")
+	check(t, has(names, addonSV), "addon settings are missing from the backup")
+	check(t, !has(names, enabled), "the list of switched-on addons is in the backup although it's off by default")
 	check(t, !has(names, binds) && !has(names, blizz) && !has(names, account+"/macros-cache.txt"),
 		"game settings are in the backup although switched off")
 	check(t, b.read(addonSV) == a.read(addonSV), "addon settings didn't arrive")
@@ -489,6 +493,7 @@ func gameRunningBlocksNASSyncToo(t *T) {
 func All() []Check {
 	running, detect, content := "While the game runs", "Detecting the game", "What is backed up"
 	restore, place, bad := "Restoring", "Restoring to the right place", "Damaged or hostile backups"
+	safe := "Keeping restores safe"
 	syncing, choice, custom, nas := "Syncing between PCs", "Choosing what to sync", "Folders in other places", "NAS"
 	shared := "A PC several people play on"
 	mainPC := "A main PC"
@@ -569,6 +574,13 @@ func All() []Check {
 		{restore, "current settings are saved first and undo brings them back", undoBringsSettingsBack},
 		{restore, "an interrupted restore can be undone completely", interruptedRestoreCanBeUndone},
 		{restore, "restoring an older backup sticks", restoringAnOlderBackupSticks},
+		{safe, "a full copy of WTF is saved before every restore, the newest 5 kept", restoreSavesAFullCopyFirst},
+		{safe, "files changed after the backup are listed and asked about", newerFilesAreAskedAbout},
+		{safe, "game caches, the addon list, .bak and .old are left alone unless chosen", cachesAndTheAddonListAreLeftAlone},
+		{safe, "game caches and the addon list sync only when switched on", cachesSyncOnlyWhenSwitchedOn},
+		{safe, "a dry run lists what would change and changes nothing", dryRunChangesNothing},
+		{safe, "restores are recorded for the in-game addon", restoresAreRecordedForTheAddon},
+		{safe, "nothing is backed up or restored while the game runs", gameRunningRefusesRestoreAndBackup},
 		{restore, "files removed on one PC are removed on the other", removedFilesAreRemovedOnTheOtherPC},
 		{restore, "read-only files are respected", readOnlyFilesAreRespected},
 		{restore, "a missing backup folder changes nothing", missingBackupFolderChangesNothing},

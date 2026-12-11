@@ -103,10 +103,10 @@ func settingsChangingDuringBackupDiscardsIt(t *T) {
 func gameStartingJustBeforeRestoreChangesNothing(t *T) {
 	e := newEnv(t)
 	_, b := prepared(e)
-	before := tree(b.game)
+	before := withoutCopies(tree(b.game))
 	b.app.AfterSnapshot = e.gameOn // right after the safety copy is made
 	b.refused("sync", core.Args{Prefer: "cloud"})
-	same(t, tree(b.game), before, "game files changed although the game had started")
+	same(t, withoutCopies(tree(b.game)), before, "game files changed although the game had started")
 }
 
 func waitsForSettingsToSettle(t *T) {
@@ -327,7 +327,7 @@ func backupHoldsSettingsAndNothingElse(t *T) {
 	names := zipNames(t, e.snapshots()[0]) // reading every entry also proves the file is sound
 	expected := filter(tree(a.game), func(k string) bool {
 		return strings.HasPrefix(k, "WTF/") && !strings.HasSuffix(k, ".bak") && k != "WTF/Config.wtf" &&
-			!strings.HasSuffix(k, "SyncForever.lua")
+			!strings.HasSuffix(k, "SyncForever.lua") && !core.IsGameCache(k) // the game's caches are off by default
 	})
 	same(t, names, expected, "the backup's contents")
 }
@@ -358,6 +358,7 @@ func roundtripIsByteIdentical(t *T) {
 		big[i] = byte((i * 7919) >> 3)
 	}
 	a.write(saved+"/Big.lua", string(big))
+	a.set("game-caches", "on")
 	a.ok("sync")
 	b.ok("sync")
 	skip := func(files map[string]string) map[string]string {
@@ -580,10 +581,10 @@ func removedFilesAreRemovedOnTheOtherPC(t *T) {
 	e.answer = "cloud"
 	b.ok("sync")
 	e.answer = ""
-	os.Remove(a.path(account + "/macros-cache.txt"))
+	os.Remove(a.path(account + "/Ragnar\u00f6s/Th\u00f6rgrim/SavedVariables/Details.lua"))
 	a.ok("sync")
 	b.ok("sync")
-	check(t, !b.exists(account+"/macros-cache.txt"), "a file deleted on A is still on B")
+	check(t, !b.exists(account+"/Ragnar\u00f6s/Th\u00f6rgrim/SavedVariables/Details.lua"), "a file deleted on A is still on B")
 	check(t, b.exists(saved+"/Bartender.lua.bak"), "a .bak file was deleted")
 }
 
@@ -593,17 +594,17 @@ func readOnlyFilesAreRespected(t *T) {
 	e.answer = "cloud"
 	b.ok("sync")
 	e.answer = ""
-	locked := b.write(account+"/bindings-cache.wtf", "my locked binds\n")
+	locked := b.write(binds, "my locked binds\n")
 	b.ok("sync")
 	if err := os.Chmod(locked, 0o400); err != nil {
 		t.Skipf("can't mark a file read-only on this PC")
 	}
 	a.ok("sync")
-	a.write(account+"/bindings-cache.wtf", "binds from A\n")
+	a.write(binds, "binds from A\n")
 	a.write(saved+"/Bartender.lua", "new from A\n")
 	a.ok("sync")
 	b.ok("sync")
-	check(t, b.read(account+"/bindings-cache.wtf") == "my locked binds\n", "a read-only file was overwritten")
+	check(t, b.read(binds) == "my locked binds\n", "a read-only file was overwritten")
 	check(t, b.read(saved+"/Bartender.lua") == "new from A\n", "the other files didn't arrive")
 	check(t, strings.Contains(e.out.String(), "read-only"), "the player wasn't told about the read-only file")
 }

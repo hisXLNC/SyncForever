@@ -64,6 +64,10 @@ The window also shows whether anything is waiting to sync, lets you restore an o
 
 After picking a backup, SyncForever compares it with this PC and shows what a restore would change, for example which addons' settings differ. Then tick the parts to restore under **What to restore**, for example only addon settings. Below them, **Addons** lists every addon in the backup and marks the ones that differ from this PC; untick any you want to keep as they are, or search for one by name. Only what's ticked is restored. Everything else stays as it is on this PC, and the mix becomes your newest backup. From the command line: `restore --only addon-settings,sound` and `restore --addons DBM,ElvUI`.
 
+**Advanced** holds the parts that are usually best left alone: **Which addons are on** and **Game caches**. They are unticked unless their switch is on. When you tick **Which addons are on**, the dialog lists each addon the restore would switch on or off, for example `AzerothGPS: on -> off`.
+
+If any file on this PC was changed after the backup was made, the dialog lists those files, and the restore asks before replacing them. **List what would change** shows every file a restore would add, replace or remove in Activity, and changes nothing. From the command line: `restore --dry-run`.
+
 ### Updates
 
 SyncForever checks for a new version when it starts and a few times a day. With the window open, a banner offers **Update now**. Running only by the clock, it updates itself while the game is closed. It downloads the new version from this project's GitHub releases, checks it against the release's checksums, and swaps it in. Your settings and backups are not touched.
@@ -105,7 +109,7 @@ Everything in the window is also available from a terminal. On Windows, download
 | `play` | Sync, start the game, back up when you quit. |
 | `sync` | Back up or restore, whichever is needed. |
 | `backup` | Upload this PC's settings as a new backup. |
-| `restore` | Replace this PC's settings with the newest backup. Add `--pick` to choose an older one, `--only addon-settings` for just some parts, `--addons DBM,ElvUI` for just some addons. |
+| `restore` | Replace this PC's settings with the newest backup. Add `--pick` to choose an older one, `--only addon-settings` for just some parts, `--addons DBM,ElvUI` for just some addons, `--dry-run` to only list what it would change. |
 | `list` | Show the backups and how much space they use. |
 | `status` | Show whether anything is waiting to be synced. |
 | `options` | Show the sync options. |
@@ -132,11 +136,15 @@ You choose what follows you from PC to PC. In the window the choices are under "
 
 | Choice | On by default | Command | What it covers |
 |---|---|---|---|
-| Addon settings | Yes | `set addon-settings on` | Every addon's saved settings and profiles (the `SavedVariables` files), and which addons are enabled per character. |
-| Game settings | Yes | `set game-settings on` | The game's own settings: keybinds, macros, interface options, chat and layout. |
+| Addon settings | Yes | `set addon-settings on` | Every addon's saved settings and profiles (the `SavedVariables` files). |
+| Game settings | Yes | `set game-settings on` | The game's own saved settings, such as Edit Mode layouts (its `Blizzard_*` files). |
+| Which addons are on | No | `set addon-list on` | Which addons are switched on for each character (`AddOns.txt`). Off, each PC keeps its own list. |
+| Game caches | No | `set game-caches on` | The game's copies of what it also keeps on its server: keybinds, macros, chat and layout (`config-cache.wtf`, `bindings-cache.wtf`, `macros-cache.txt`, `chat-cache.txt`, `layout-local.txt`, `edit-mode-cache-*`, `flagged-cache-*`, `cache.md5`). The game rewrites these when you log in, so putting back old copies can leave them out of step. Best left off. |
 | Graphics | No | `set graphics on` | Resolution, quality and display settings from `Config.wtf`. All PCs then share one set, so leave it off if their monitors differ. |
 | Sound | No | `set sound on` | Volume levels and sound options from `Config.wtf`. |
 | Addon installs | No | `set addon-files on` | The addons themselves (`Interface\AddOns`), so a new PC needs no addon installs. Backups get much larger. |
+
+Before version 0.9.9, the addon list and the game caches were always synced, with addon settings and game settings. Backups made then still hold them, but a restore leaves them alone unless you tick them under **Advanced**. `.bak` and `.old` files are never synced or restored: the game makes those itself.
 
 ### Only some addons
 
@@ -222,7 +230,7 @@ The folders you choose must be named `WTF` and `AddOns`. A restore replaces what
 
 ## Safety
 
-SyncForever only ever writes inside the game's `WTF` settings folder, plus `Interface\AddOns` if you turn addon installs on. It never touches the game program, its data files, or anything else.
+SyncForever only ever writes inside the game's `WTF` settings folder, plus `Interface\AddOns` if you turn addon installs on, and the `SyncForever_PreRestore_...` copies of `WTF` it makes next to it before each restore. It never touches the game program, its data files, or anything else.
 
 **While the game is running, nothing syncs.**
 
@@ -242,7 +250,10 @@ SyncForever only ever writes inside the game's `WTF` settings folder, plus `Inte
 
 **Restores can be undone.**
 
-- Before a restore replaces anything, this PC's current settings are saved to `.syncforever\local-backups` in your user folder (newest 5 kept).
+- Before every restore, the whole `WTF` folder is copied as it is, every file in it, to a folder next to it named by the time, such as `_forever_\SyncForever_PreRestore_2026-12-11_0032`. The newest 5 copies are kept. To go back by hand, close the game and copy the files from one of them into `WTF`.
+- Before a restore replaces anything, this PC's current synced settings are also saved to `.syncforever\local-backups` in your user folder (newest 5 kept). Those are what Undo uses.
+- If files on this PC were changed after the backup you're restoring was made, SyncForever lists them and asks before replacing them.
+- The in-game addon shows the last restore: when it happened and which PC's backup, from what time, was put back. Type `/syncf` to see it.
 - **Restore a backup...** lists those under "Undo", or run `undo`.
 - A backup is checked before use. A damaged, half-downloaded or tampered file is refused and nothing is changed.
 - Files you have marked read-only are left alone.
@@ -254,7 +265,7 @@ Don't play on two PCs at the same time; the PC that quits last would win.
 
 Before the first real sync, press **Test this PC** at the bottom of the window (or run `syncforever-cli selftest`).
 
-It runs 81 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
+It runs 124 checks in a temporary folder with pretend game folders, and never touches your real game or backups. One check starts a harmless Windows program renamed to `Wow.exe` to confirm SyncForever really detects a running game on your PC. If it says it failed, don't sync until that is sorted out.
 
 ## If the addon shows as out of date
 

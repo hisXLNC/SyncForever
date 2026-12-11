@@ -283,6 +283,7 @@ func (s *Server) run(command string, args core.Args) func() error {
 func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Name, Option, Value, Path, Addons string
+		Dry                               bool
 	}
 	json.NewDecoder(r.Body).Decode(&in)
 	started := true
@@ -337,7 +338,11 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 	case "set":
 		started = s.start("Saving...", true, s.run("set", core.Args{Option: in.Option, Value: in.Value}))
 	case "restore":
-		started = s.start("Restoring...", true, func() error {
+		label := "Restoring..."
+		if in.Dry {
+			label = "Checking what a restore would change..."
+		}
+		started = s.start(label, true, func() error {
 			session, err := s.App.OpenSession(true)
 			if err != nil {
 				return err
@@ -348,6 +353,7 @@ func (s *Server) handleAction(w http.ResponseWriter, r *http.Request) {
 			if in.Addons != "" {
 				session.OnlyAddons = strings.Split(in.Addons, ",")
 			}
+			session.DryRun = in.Dry
 			err = session.RestoreFrom(in.Path)
 			if closeErr := session.Close(); err == nil {
 				err = closeErr
