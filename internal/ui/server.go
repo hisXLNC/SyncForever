@@ -43,7 +43,8 @@ type statusJSON struct {
 	Backups      int             `json:"backups"`
 	LocalCopies  int             `json:"local_copies"` // this PC's own copies of its backups
 	LocalKeep    int             `json:"local_keep"`
-	Extra        string          `json:"extra"` // where this PC also copies its backups, or ""
+	Extra        string          `json:"extra"`  // where this PC also copies its backups, or ""
+	Addons       []string        `json:"addons"` // the only addons synced; empty means all
 	LatestPC     string          `json:"latest_pc"`
 	LatestWhen   string          `json:"latest_when"`
 	LatestAge    string          `json:"latest_age"`
@@ -186,7 +187,7 @@ func (s *Server) refreshStatus() {
 			var st core.Status
 			if st, err = session.Status(); err == nil {
 				out = &statusJSON{Files: st.Files, Size: core.HumanSize(st.Bytes), Backups: st.Backups,
-					LatestPC: st.LatestPC, LocalCopies: st.LocalCopies, LocalKeep: st.LocalKeep, Extra: st.Extra, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
+					LatestPC: st.LatestPC, LocalCopies: st.LocalCopies, LocalKeep: st.LocalKeep, Extra: st.Extra, Addons: st.Addons, LocalChanged: st.LocalChanged, CloudChanged: st.CloudChanged,
 					Storage: session.StorageLabel(), PCName: session.Cfg.PCName, WtfDir: session.WtfDir(),
 					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Switches: map[string]bool{},
 					StorageIsDir: session.Cfg.Storage != "webdav", Account: st.Account,
@@ -421,6 +422,20 @@ func (s *Server) handleBackups(w http.ResponseWriter, r *http.Request) {
 		list = []core.BackupInfo{}
 	}
 	s.reply(w, map[string]any{"backups": list, "into": session.WtfDir(), "storage": session.StorageLabel()})
+}
+
+// handleAddons lists the addons on this PC, grouped with their modules, and the ones chosen.
+func (s *Server) handleAddons(w http.ResponseWriter, r *http.Request) {
+	session, err := s.App.OpenSession(false)
+	if err != nil {
+		s.fail(w, 400, err.Error())
+		return
+	}
+	chosen := session.Opt.Addons
+	if chosen == nil {
+		chosen = []string{}
+	}
+	s.reply(w, map[string]any{"families": core.AddonFamilies(session.AddonNames()), "chosen": chosen})
 }
 
 // handleCompare says what restoring a backup would change on this PC, without changing anything.
@@ -842,6 +857,7 @@ func (s *Server) Run(port int, show bool) error {
 	mux.HandleFunc("/api/action", s.guard(host, s.handleAction, "POST"))
 	mux.HandleFunc("/api/answer", s.guard(host, s.handleAnswer, "POST"))
 	mux.HandleFunc("/api/backups", s.guard(host, s.handleBackups, "GET"))
+	mux.HandleFunc("/api/addons", s.guard(host, s.handleAddons, "GET"))
 	mux.HandleFunc("/api/compare", s.guard(host, s.handleCompare, "GET"))
 	mux.HandleFunc("/api/settings", s.guard(host, s.handleSettings, "GET", "POST"))
 	mux.HandleFunc("/api/locate", s.guard(host, func(w http.ResponseWriter, r *http.Request) {

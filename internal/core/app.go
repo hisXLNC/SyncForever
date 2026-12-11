@@ -156,6 +156,9 @@ type Options struct {
 	Graphics      bool
 	Sound         bool
 	AddonFiles    bool
+	// Addons are the only addons synced (their settings, and the addons themselves if installed
+	// addons are synced). Empty means every addon.
+	Addons []string
 	// Main is the PC every other PC takes its settings from. Empty means no main PC: changes
 	// made on any PC reach the others.
 	Main string
@@ -249,6 +252,18 @@ func loadOptions(path string) (Options, bool) {
 			if key == "main_pc" {
 				opt.Main = strings.TrimSpace(v)
 			}
+		case []any:
+			if key == "addons_only" {
+				var names []string
+				for _, item := range v {
+					if name, ok := item.(string); ok {
+						names = append(names, name)
+					}
+				}
+				if list, err := CheckAddons(names); err == nil {
+					opt.Addons = list
+				}
+			}
 		}
 	}
 	return optionsFromMap(flags, opt), true
@@ -262,6 +277,9 @@ func saveOptions(path string, o Options) error {
 	if o.Main != "" {
 		out["main_pc"] = o.Main
 	}
+	if len(o.Addons) > 0 {
+		out["addons_only"] = o.Addons
+	}
 	return writeJSON(path, out)
 }
 
@@ -269,6 +287,7 @@ type state struct {
 	LastHash     string          `json:"last_hash"`
 	LastSnapshot string          `json:"last_snapshot"`
 	Opts         map[string]bool `json:"opts"`
+	Addons       []string        `json:"addons,omitempty"` // the only addons synced then; none means all
 }
 
 func readJSON(path string, into any) bool {

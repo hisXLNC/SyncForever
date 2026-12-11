@@ -349,6 +349,10 @@ footer{font-size:12px}
         <label class="opt wide"><span class="ico"><svg class="i" aria-hidden="true"><use href="#i-box"/></svg></span><span class="txt"><b>Installed addons</b><small>The addons themselves. Makes backups much larger</small></span><input type="checkbox" class="switch" data-opt="addon-files"></label>
       </div>
     <div class="keeprow">
+        <div class="grow"><b>Which addons</b><small class="hint" id="addonsHint">All of them</small></div>
+        <button class="small" id="chooseAddons">Choose...</button>
+      </div>
+    <div class="keeprow">
         <div class="grow"><b>Backups kept in the cloud</b><small class="hint">For every PC. Older ones are removed automatically</small></div>
         <span class="stepper"><button id="keepDown" aria-label="Keep fewer">&minus;</button><input type="number" id="keep" min="1" max="999" value="7" aria-label="Backups kept in the cloud"><button id="keepUp" aria-label="Keep more">+</button></span>
         <span class="saved" id="keepSaved">Saved</span>
@@ -450,6 +454,21 @@ footer{font-size:12px}
   </div>
   <div class="error" id="settingsError" role="alert"></div>
   <div class="buttons"><button id="settingsCancel">Cancel</button><button class="primary" id="settingsSave">Save</button></div>
+</div></div>
+
+<div class="shade" id="addonsBox"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="adt">
+  <button class="x" data-close="addonsBox" aria-label="Close" title="Close (Esc)"><svg class="i" aria-hidden="true"><use href="#i-x"/></svg></button>
+  <h3 id="adt">Which addons to sync</h3>
+  <p>For every PC. It covers each addon's settings, and the addon itself when installed addons are synced.</p>
+  <label class="radio"><input type="radio" name="addonMode" value="all"><span><b>All addons</b></span></label>
+  <label class="radio"><input type="radio" name="addonMode" value="only"><span><b>Only the ones I tick</b><span class="hint">Other addons' settings, and which addons are enabled per character, stay as each PC has them</span></span></label>
+  <div id="addonPick" class="sub">
+    <div class="row" style="margin:8px 0"><input type="text" id="addonSearch" spellcheck="false" placeholder="Find an addon" aria-label="Find an addon"><button class="small" id="addonClear">Untick all</button></div>
+    <div class="list" id="addonList"></div>
+    <small class="hint" id="addonCount" style="margin-top:6px"></small>
+  </div>
+  <div class="error" id="addonsError" role="alert"></div>
+  <div class="buttons"><button id="addonsCancel">Cancel</button><button class="primary" id="addonsSave">Save</button></div>
 </div></div>
 
 <div class="shade" id="restoreBox"><div class="dialog" role="dialog" aria-modal="true" aria-labelledby="rt">
@@ -597,6 +616,12 @@ function render() {
   if (st) $("keepLocalHint").textContent = "Just this PC: its own backups, apart from the cloud. " +
     (st.local_keep ? st.local_copies + " kept so far" : "0 keeps none");
   showMain(st, ready);
+  $("chooseAddons").disabled = !ready || !st;
+  if (st) {
+    const list = st.addons || [];
+    $("addonsHint").textContent = !list.length ? "All of them" :
+      "Only " + list.slice(0, 4).join(", ") + (list.length > 4 ? " and " + (list.length - 4) + " more" : "");
+  }
   if (s.log.length) addLog(s.log);
   if (s.question && s.question.id !== shownQuestion) {
     shownQuestion = s.question.id;
@@ -715,6 +740,48 @@ $("bgPill").onclick = () => $("openSettings").click();
 $("bgSwitch").onchange = () => act("background", {value: $("bgSwitch").checked ? "on" : "off"});
 $("openBackups").onclick = () => act("open", {option: "backups"});
 $("openGame").onclick = () => act("open", {option: "game"});
+
+// ---- which addons
+let addonPicked = new Map(); // lower-case name -> name, for the ticked ones
+function addonMode() { return document.querySelector("input[name=addonMode]:checked").value; }
+function showAddonMode() { $("addonPick").style.display = addonMode() === "only" ? "" : "none"; }
+function countAddons() { $("addonCount").textContent = addonPicked.size ? addonPicked.size + " ticked" : "None ticked yet"; }
+function filterAddons() {
+  const q = $("addonSearch").value.trim().toLowerCase();
+  for (const row of $("addonList").children) row.hidden = !!q && !row.dataset.find.includes(q);
+}
+$("chooseAddons").onclick = async () => {
+  $("addonsError").textContent = ""; $("addonSearch").value = "";
+  let data;
+  try { data = await api("/api/addons"); } catch (err) { toast(err.message); return; }
+  const chosen = data.chosen || [];
+  addonPicked = new Map(chosen.map(n => [n.toLowerCase(), n]));
+  document.querySelector("input[name=addonMode][value=" + (chosen.length ? "only" : "all") + "]").checked = true;
+  const rows = (data.families || []).map(f => {
+    const key = f.name.toLowerCase();
+    const box = el("input", {type: "checkbox", checked: addonPicked.has(key)});
+    box.onchange = () => { if (box.checked) addonPicked.set(key, f.name); else addonPicked.delete(key); countAddons(); };
+    const others = f.members.filter(m => m.toLowerCase() !== key);
+    const text = el("span", {className: "txt"}, el("b", {textContent: f.name}));
+    if (others.length) text.append(el("small", {textContent: "with " + others.slice(0, 4).join(", ") + (others.length > 4 ? " and " + (others.length - 4) + " more" : "")}));
+    const row = el("label", {className: "item"}, box, text);
+    row.dataset.find = [f.name].concat(f.members).join(" ").toLowerCase();
+    return row;
+  });
+  if (!rows.length) rows.push(el("div", {className: "item", textContent: "No addons found on this PC."}));
+  $("addonList").replaceChildren(...rows); $("addonList").scrollTop = 0;
+  countAddons(); showAddonMode(); show("addonsBox", true);
+};
+for (const radio of document.querySelectorAll("input[name=addonMode]")) radio.onchange = showAddonMode;
+$("addonSearch").oninput = filterAddons;
+$("addonClear").onclick = () => { addonPicked.clear(); for (const box of $("addonList").querySelectorAll("input")) box.checked = false; countAddons(); };
+$("addonsCancel").onclick = () => show("addonsBox", false);
+$("addonsSave").onclick = async () => {
+  const only = addonMode() === "only";
+  if (only && !addonPicked.size) { $("addonsError").textContent = "Tick at least one addon, or choose All addons."; return; }
+  show("addonsBox", false);
+  await act("set", {option: "addons-only", value: only ? [...addonPicked.values()].join(",") : "all"});
+};
 
 // ---- restore
 let chosenBackup = "", chosenParts = [];
@@ -935,7 +1002,7 @@ function closeDialog(id) { if (id === "ask") $("askCancel").click(); else show(i
 for (const x of document.querySelectorAll("[data-close]")) x.onclick = () => closeDialog(x.dataset.close);
 addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  for (const id of ["ask", "browse", "restoreBox", "settings"]) if ($(id).classList.contains("on")) { e.preventDefault(); closeDialog(id); break; }
+  for (const id of ["ask", "browse", "addonsBox", "restoreBox", "settings"]) if ($(id).classList.contains("on")) { e.preventDefault(); closeDialog(id); break; }
 });
 </script>
 </body>

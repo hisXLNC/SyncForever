@@ -109,6 +109,7 @@ Everything in the window is also available from a terminal. On Windows, download
 | `options` | Show the sync options. |
 | `set addon-settings off` | Choose what to sync (see below). |
 | `set main this` | Make this PC the main PC, the one all your other PCs take their settings from (see below). `set main Desktop` picks another PC by name; `set main none` turns it off. |
+| `set addons-only Bartender4,DBM` | Sync only these addons (see below). `set addons-only all` syncs every addon again. |
 | `set keep-local 7` | Also keep the newest 7 of this PC's backups on this PC, apart from the cloud. `keep 3` sets the number kept in the cloud. |
 | `set account 12345678#1` | On a PC several people play on, sync only your WoW account (see below). `set account everyone` goes back to the whole settings folder. |
 | `undo` | Put back this PC's settings from before the last restore. |
@@ -133,6 +134,18 @@ You choose what follows you from PC to PC. In the window the choices are under "
 | Graphics | No | `set graphics on` | Resolution, quality and display settings from `Config.wtf`. All PCs then share one set, so leave it off if their monitors differ. |
 | Sound | No | `set sound on` | Volume levels and sound options from `Config.wtf`. |
 | Addon installs | No | `set addon-files on` | The addons themselves (`Interface\AddOns`), so a new PC needs no addon installs. Backups get much larger. |
+
+### Only some addons
+
+Under "What to sync", **Which addons** → **Choose...** lets you pick the addons to sync instead of all of them. It applies to every PC.
+
+- A picked addon's settings are synced, and the addon itself too when "Installed addons" is on.
+- An addon comes with its own modules: ElvUI includes ElvUI_Options, and DBM includes DBM-Core, DBM-Party and the rest.
+- Other addons' settings stay as each PC has them, and are never removed by a restore.
+- Which addons are enabled per character isn't synced while only some addons are picked, because that list covers every addon.
+- If installed addons are synced, also pick any library addons yours need (such as Ace3 or !BugGrabber).
+
+From a terminal: `set addons-only Bartender4,Details,DBM`, and `set addons-only all` to go back to every addon.
 
 ### How many backups are kept
 

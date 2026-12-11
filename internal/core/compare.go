@@ -97,7 +97,7 @@ func (s *Session) CompareWith(snapshot string) (map[string]*PartDiff, error) {
 		}
 	}
 	for arc := range current {
-		if !inBackup[arc] && (manifest.Account == "" || inAccount(arc, manifest.Account)) {
+		if !inBackup[arc] && (manifest.Account == "" || inAccount(arc, manifest.Account)) && !leftOutAddon(arc, manifest.Addons) {
 			note(arc) // a restore would remove it
 		}
 	}

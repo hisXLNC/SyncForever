@@ -229,7 +229,7 @@ func skipped(arc string, opt Options) bool {
 			return true
 		}
 	}
-	if lower == "wtf/config.wtf" || !opt.Map()[Category(arc)] {
+	if lower == "wtf/config.wtf" || !opt.Map()[Category(arc)] || leftOutAddon(arc, opt.Addons) {
 		return true
 	}
 	return strings.HasSuffix(lower, "/savedvariables/"+strings.ToLower(AddonName)+".lua") // our own status note
@@ -371,6 +371,8 @@ type Manifest struct {
 	Config map[string]string `json:"config,omitempty"`
 	// Account is set when the backup holds only that WoW account's settings.
 	Account string `json:"account,omitempty"`
+	// Addons are the only addons the backup was made with; none means every addon.
+	Addons []string `json:"addons,omitempty"`
 }
 
 func zipsIn(folder string) []string {
@@ -523,7 +525,7 @@ func (s *Session) writeSnapshot(p *picture, folder string, opt Options) (string,
 	manifest, _ := json.Marshal(Manifest{PC: s.Cfg.PCName, Time: now.Unix(), Hash: p.digest,
 		MadeUTC: now.UTC().Format("2006-01-02 15:04:05 UTC"), MadeLocal: now.Format("2006-01-02 15:04:05 -0700"),
 		Game: filepath.Base(s.Cfg.WowDir), Files: len(files), Bytes: total, Roots: rootNames, Opts: s.eff(opt).Map(),
-		Config: p.config, Account: s.Cfg.Account})
+		Config: p.config, Account: s.Cfg.Account, Addons: opt.Addons})
 	w, err := zw.Create(ManifestName)
 	if err != nil {
 		return fail(err)
@@ -558,7 +560,7 @@ func prune(folder string, keep int, except string) {
 }
 
 func (s *Session) saveState(digest, snapshotName string) error {
-	return writeJSON(s.stateFile(), state{LastHash: digest, LastSnapshot: snapshotName, Opts: s.Opt.Map()})
+	return writeJSON(s.stateFile(), state{LastHash: digest, LastSnapshot: snapshotName, Opts: s.Opt.Map(), Addons: s.Opt.Addons})
 }
 
 func (s *Session) loadState() state {
@@ -864,6 +866,9 @@ func (s *Session) doRestore(snapshot string) error {
 		}
 		if manifest.Account != "" && !inAccount(arc, manifest.Account) {
 			continue // the backup holds only one account's settings; leave everything else alone
+		}
+		if leftOutAddon(arc, manifest.Addons) {
+			continue // the backup was made with only some addons; leave the others alone
 		}
 		if snapRoots[strings.SplitN(arc, "/", 2)[0]] && !wanted[arc] {
 			if isReadOnly(current[arc]) || os.Remove(current[arc]) != nil {

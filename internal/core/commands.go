@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"time"
@@ -113,6 +114,7 @@ func (s *Session) requireGameClosed(settle bool) error {
 // made by an older version that kept Config.wtf as a whole file. known is false when it can't tell.
 func (s *Session) changedSince(st state) (changed, known bool, err error) {
 	old := optionsFromMap(st.Opts, s.Opt)
+	old.Addons = st.Addons
 	_, legacy := st.Opts[legacyConfigKey]
 	_, current := st.Opts["include_graphics"]
 	legacy = legacy && !current
@@ -147,8 +149,11 @@ func (s *Session) changedSince(st state) (changed, known bool, err error) {
 
 // sameSwitches reports whether two sets of options sync the same kinds of files.
 func sameSwitches(a, b Options) bool {
-	a.Keep, b.Keep, a.Main, b.Main = 0, 0, "", ""
-	return a == b
+	if !sameAddons(a.Addons, b.Addons) {
+		return false
+	}
+	a.Keep, b.Keep, a.Main, b.Main, a.Addons, b.Addons = 0, 0, "", "", nil, nil
+	return reflect.DeepEqual(a, b)
 }
 
 // Sync backs up or restores, whichever is needed. prefer ("cloud" or "local") answers the
@@ -483,7 +488,7 @@ func (s *Session) restoreParts(chosen string) error {
 		flags[key] = true
 	}
 	full := s.Opt
-	s.Opt = optionsFromMap(flags, Options{Keep: full.Keep, Main: full.Main})
+	s.Opt = optionsFromMap(flags, Options{Keep: full.Keep, Main: full.Main, Addons: full.Addons})
 	s.say("Restoring only: %s.", strings.Join(names, ", "))
 	err = s.doRestore(chosen)
 	s.Opt = full
@@ -496,7 +501,7 @@ func (s *Session) restoreParts(chosen string) error {
 	}
 	// Until the mix is backed up, this PC no longer matches any backup as a whole.
 	st := s.loadState()
-	writeJSON(s.stateFile(), state{LastSnapshot: st.LastSnapshot, Opts: s.Opt.Map()})
+	writeJSON(s.stateFile(), state{LastSnapshot: st.LastSnapshot, Opts: s.Opt.Map(), Addons: s.Opt.Addons})
 	s.say("Saving this PC's settings as the newest backup so your other PCs get the same mix.")
 	return s.doBackup(nil)
 }
@@ -609,7 +614,8 @@ type Status struct {
 	Backups      int      `json:"backups"`
 	LocalCopies  int      `json:"local_copies"` // this PC's own copies of its backups
 	LocalKeep    int      `json:"local_keep"`
-	Extra        string   `json:"extra"` // where this PC also copies its backups, or ""
+	Extra        string   `json:"extra"`  // where this PC also copies its backups, or ""
+	Addons       []string `json:"addons"` // the only addons synced; empty means all
 	LatestPC     string   `json:"latest_pc"`
 	LatestTime   int64    `json:"latest_time"`
 	LocalChanged bool     `json:"local_changed"`
@@ -629,7 +635,7 @@ func (s *Session) Status() (Status, error) {
 	}
 	files := now.files
 	out := Status{Files: len(files), Backups: s.snapshotCount(), GameRunning: s.GameRunning(s.Cfg.WowDir),
-		LocalCopies: len(s.LocalCopyList()), LocalKeep: s.Cfg.LocalKeep, Extra: s.ExtraLabel(),
+		LocalCopies: len(s.LocalCopyList()), LocalKeep: s.Cfg.LocalKeep, Extra: s.ExtraLabel(), Addons: s.Opt.Addons,
 		Account: s.Cfg.Account, Main: s.Opt.Main, IsMain: s.IsMain(), PCs: s.KnownPCs()}
 	for _, path := range files {
 		if info, err := os.Stat(path); err == nil {
@@ -727,6 +733,11 @@ func (s *Session) printOptions() {
 		parts = append(parts, name+" "+onOff(s.Opt.Get(name)))
 	}
 	s.say("Syncing     : %s, keep %d", strings.Join(parts, ", "), s.Opt.Keep)
+	if len(s.Opt.Addons) > 0 {
+		s.say("Addons      : only %s", strings.Join(s.Opt.Addons, ", "))
+	} else {
+		s.say("Addons      : all of them")
+	}
 }
 
 // PrintOptions explains the sync options.
@@ -737,6 +748,7 @@ func (s *Session) PrintOptions() error {
 	}
 	s.say("  %-15s how many backups to keep", "keep")
 	s.say("Change with:  set addon-settings off   |   set sound on   |   set keep 14")
+	s.say("Only some addons:  set addons-only Bartender4,Details,DBM   (or: set addons-only all)")
 	s.say("These apply to every PC (stored with the backups in %s).", s.StorageLabel())
 	return nil
 }
@@ -748,6 +760,9 @@ func (s *Session) Set(name, value string) error {
 	}
 	if strings.EqualFold(name, "main") {
 		return s.SetMain(value)
+	}
+	if strings.EqualFold(name, "addons-only") || strings.EqualFold(name, "only-addons") || strings.EqualFold(name, "which-addons") {
+		return s.SetAddons(strings.Split(value, ","))
 	}
 	switch strings.ToLower(name) {
 	case "keep-local", "local-keep", "keeplocal", "local":

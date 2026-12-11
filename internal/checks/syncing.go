@@ -494,6 +494,7 @@ func All() []Check {
 	mainPC := "A main PC"
 	copies := "Copies kept on the PC"
 	second := "A second place for backups"
+	addons := "Only some addons"
 	return []Check{
 		{shared, "only my account's settings are brought in", onlyMyAccountIsBroughtIn},
 		{shared, "other people playing makes no backup", otherPeoplePlayingMakesNoBackup},
@@ -520,6 +521,10 @@ func All() []Check {
 		{second, "a second place that was away catches up", aSecondPlaceThatIsAwayCatchesUp},
 		{second, "backups also go to a NAS", backupsAlsoGoToANAS},
 		{second, "the second place is checked, kept and removable", aSecondPlaceIsCheckedAndKept},
+		{addons, "only the chosen addons are synced", onlyChosenAddonsAreSynced},
+		{addons, "addons a backup was made without are never removed", addonsLeftOutOfABackupAreNeverRemoved},
+		{addons, "modules come with their addon", modulesComeWithTheirAddon},
+		{addons, "choosing addons keeps the PCs in step", choosingAddonsKeepsPCsInStep},
 		{running, "every command refuses while the game runs", everyCommandRefusesWhileGameRuns},
 		{running, "refuses when it cannot tell whether the game runs", refusesWhenItCannotTell},
 		{running, "there is no override", thereIsNoOverride},
