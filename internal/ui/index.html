@@ -369,6 +369,10 @@ button.x:hover:not(:disabled){color:var(--ink);background:var(--raised)}
         <button class="small" id="chooseAddons">Choose...</button>
       </div>
     <div class="keeprow">
+        <div class="grow"><b>How often to back up</b><small class="hint" id="paceHint">Every time the game closes</small></div>
+        <select id="pace" aria-label="How often to back up"><option value="">When the game closes</option><option value="day">Once a day</option><option value="week">Once a week</option></select>
+      </div>
+    <div class="keeprow">
         <div class="grow"><b>How often a backup is kept</b><small class="hint" id="everyHint">Each sync makes its own backup</small></div>
         <select id="every" aria-label="How often a backup is kept"><option value="">Every sync</option><option value="hour">One per hour</option><option value="day">One per day</option><option value="week">One per week</option></select>
       </div>
@@ -603,6 +607,8 @@ function render() {
     else if (follows) { tone = "ok"; icon = "ok"; head = "In step with " + st.main;
       text = st.local_changed ? "Changes made on this PC stay here and aren't shared, because " + st.main + " is the main PC. They're replaced when it next has new settings." :
         "This PC has the settings of " + st.main + ", the main PC."; }
+    else if (st.local_changed && st.next_backup && !st.cloud_changed) { tone = "info"; icon = "up"; head = "Changes kept on this PC";
+      text = "They're backed up by themselves " + st.next_backup + ", and your other PCs get them then. Press Sync now to back up straight away."; }
     else if (st.is_main && st.local_changed) { tone = "warn"; icon = "up"; head = "This PC has changes to back up"; text = "This is the main PC: press Sync now and your other PCs get them."; }
     else if (st.local_changed && st.cloud_changed) { tone = "warn"; icon = "swap"; head = "Both this PC and your backups have changes"; text = "Press Sync now and you'll be asked which to keep."; }
     else if (st.cloud_changed) { tone = "info"; icon = "down"; head = "A newer backup is waiting"; text = "Press Sync now to bring it onto this PC."; }
@@ -649,7 +655,7 @@ function render() {
   }
   if (st) $("keepLocalHint").textContent = "Its own backups, kept apart from the cloud. " +
     (st.local_keep ? st.local_copies + " kept so far" : "0 keeps none");
-  showMain(st, ready); showEvery(st, ready);
+  showMain(st, ready); showEvery(st, ready); showPace(st, ready);
   $("chooseAddons").disabled = !ready || !st;
   if (st) {
     const list = st.addons || [];
@@ -752,8 +758,17 @@ function showEvery(st, ready) {
   if (!st || document.activeElement === sel) return;
   sel.value = st.every || "";
   $("everyHint").textContent = !st.every ? "Each sync makes its own backup" :
-    "Your PCs still sync right away. A later backup the same " + everyWord[st.every] + " replaces that " + everyWord[st.every] + "'s earlier one";
+    (st.pace ? "" : "Your PCs still sync right away. ") + "A later backup the same " + everyWord[st.every] + " replaces that " + everyWord[st.every] + "'s earlier one";
 }
+function showPace(st, ready) {
+  const sel = $("pace");
+  sel.disabled = !ready || !st;
+  if (!st || document.activeElement === sel) return;
+  sel.value = st.pace || "";
+  $("paceHint").textContent = !st.pace ? "Every time the game closes" :
+    "At most once a " + everyWord[st.pace] + ". Changes wait on each PC until then. Sync now always backs up";
+}
+$("pace").onchange = () => { const v = $("pace").value; $("pace").blur(); act("set", {option: "backup-pace", value: v || "close"}); };
 $("every").onchange = () => { const v = $("every").value; $("every").blur(); act("set", {option: "backup-every", value: v || "sync"}); };
 function showMain(st, ready) {
   const sel = $("mainPC");

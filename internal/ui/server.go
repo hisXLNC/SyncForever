@@ -57,7 +57,9 @@ type statusJSON struct {
 	WtfDir       string          `json:"wtf_dir"`
 	AddonsDir    string          `json:"addons_dir"`
 	Keep         int             `json:"keep"`
-	Every        string          `json:"every"` // how often a backup is kept: "", hour, day or week
+	Every        string          `json:"every"`       // how often a backup is kept: "", hour, day or week
+	Pace         string          `json:"pace"`        // how often to back up by itself: "", day or week
+	NextBackup   string          `json:"next_backup"` // when changes kept on this PC are next backed up
 	StorageIsDir bool            `json:"storage_is_folder"`
 	Switches     map[string]bool `json:"switches"`
 	Account      string          `json:"account"` // the only WoW account synced, or "" for everyone's
@@ -194,7 +196,7 @@ func (s *Server) refreshStatus() {
 					Storage: session.StorageLabel(), StorageName: session.StorageName(), ExtraName: session.ExtraName(), PCName: session.Cfg.PCName, WtfDir: session.WtfDir(),
 					AddonsDir: session.AddonsDir(), Keep: session.Opt.Keep, Every: session.Opt.Every, Switches: map[string]bool{},
 					StorageIsDir: session.Cfg.Storage != "webdav", Account: st.Account,
-					Main: st.Main, IsMain: st.IsMain, PCs: st.PCs}
+					Main: st.Main, IsMain: st.IsMain, PCs: st.PCs, Pace: st.Pace, NextBackup: st.NextBackup}
 				for _, name := range core.OptionNames {
 					out.Switches[name] = session.Opt.Get(name)
 				}

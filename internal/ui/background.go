@@ -92,7 +92,7 @@ func (s *Server) showTray() {
 		return
 	}
 	tray, err := startTray(s.trayStatus(), s.openWindow, func() {
-		s.autoSync("Syncing...")
+		s.autoSync("Syncing...", false) // the player chose Sync from the icon: back up straight away
 	}, s.checkUpdatesFromIcon, s.quit)
 	if err != nil {
 		s.say("Couldn't put SyncForever's icon by the clock (%v). It still backs up when the game closes.", err)
@@ -136,6 +136,8 @@ func (s *Server) trayStatus() string {
 		return "needs a look"
 	case s.status != nil && s.status.Main != "" && !s.status.IsMain && !s.status.CloudChanged:
 		return "in step with " + s.status.Main // a PC that follows the main PC never uploads
+	case s.status != nil && s.status.NextBackup != "" && !s.status.CloudChanged:
+		return "changes kept here, backed up " + s.status.NextBackup
 	case s.status != nil && (s.status.LocalChanged || s.status.CloudChanged):
 		return "changes waiting to sync"
 	case s.status != nil:
@@ -154,13 +156,14 @@ func (s *Server) updateTray() {
 }
 
 // autoSync starts a sync of its own accord and tells the player afterwards what came of it.
-// It returns false when something else is running; then it is tried again later.
-func (s *Server) autoSync(label string) bool {
+// It returns false when something else is running; then it is tried again later. With auto,
+// it backs up only when a backup is due (how often to back up).
+func (s *Server) autoSync(label string, auto bool) bool {
 	s.mu.Lock()
 	from := len(s.log)
 	s.mu.Unlock()
 	return s.start(label, true, func() error {
-		err := s.App.Run("sync", core.Args{})
+		err := s.App.Run("sync", core.Args{Auto: auto})
 		s.notifyAfter(from, err)
 		return err
 	})
@@ -209,7 +212,7 @@ func (s *Server) lookAfterGame(running bool) {
 		s.sawGame = false
 		if !s.playHandles {
 			s.autoPending = true
-			s.pendingLabel = "Game closed. Backing up..."
+			s.pendingLabel = "Game closed. Syncing..."
 		}
 		s.playHandles = false
 	}
@@ -220,7 +223,7 @@ func (s *Server) lookAfterGame(running bool) {
 		if label == "" {
 			label = "Syncing..."
 		}
-		if s.autoSync(label) {
+		if s.autoSync(label, true) {
 			s.mu.Lock()
 			s.autoPending, s.pendingLabel = false, ""
 			s.lastCheck = time.Now()
@@ -249,7 +252,7 @@ func (s *Server) lookAfterGame(running bool) {
 		s.busyLabel = "Getting your newest settings..."
 		from := len(s.log)
 		s.mu.Unlock()
-		err = s.App.Run("sync", core.Args{})
+		err = s.App.Run("sync", core.Args{Auto: true})
 		s.notifyAfter(from, err)
 		s.refreshStatus()
 		return err

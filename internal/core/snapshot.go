@@ -26,6 +26,9 @@ type Session struct {
 	remote     *remoteState
 	askIfNewer bool // a restore the player started asks before replacing files changed after the backup
 	sharing    bool // the backup being made shares a restore with the other PCs
+	// Auto is set when the sync wasn't asked for by the player (the game closed): then it backs
+	// up only when one is due (see pace.go).
+	Auto bool
 }
 
 type root struct{ Name, Dir string }
@@ -241,6 +244,23 @@ func IsGameCache(name string) bool {
 	return strings.HasPrefix(name, "edit-mode-cache-") || strings.HasPrefix(name, "flagged-cache-")
 }
 
+// IsKeybindFile says whether a file holds keybindings: the account's or a character's key
+// bindings, or click bindings.
+func IsKeybindFile(arc string) bool {
+	name := strings.ToLower(arc[strings.LastIndex(arc, "/")+1:])
+	return name == "bindings-cache.wtf" || name == "click-bindings-cache.txt"
+}
+
+// emptyKeybinds says whether a file is an empty keybindings file. The game writes one now and
+// then; backing it up would let a restore wipe real keybindings, so it is left out.
+func emptyKeybinds(arc string, d os.DirEntry) bool {
+	if !IsKeybindFile(arc) {
+		return false
+	}
+	info, err := d.Info()
+	return err == nil && info.Size() == 0
+}
+
 func skipped(arc string, opt Options) bool {
 	lower := strings.ToLower(arc)
 	for _, suffix := range []string{".bak", ".old", ".tmp"} {
@@ -273,7 +293,7 @@ func (s *Session) collect(opt Options) (map[string]string, error) {
 				return err
 			}
 			arc := r.Name + "/" + filepath.ToSlash(rel)
-			if !skipped(arc, opt) && s.inScope(arc) {
+			if !skipped(arc, opt) && s.inScope(arc) && !emptyKeybinds(arc, d) {
 				files[arc] = path
 			}
 			return nil
@@ -763,7 +783,8 @@ func (s *Session) doRestore(snapshot string) error {
 	}
 	var chosen []*zip.File
 	for _, f := range entries {
-		if snapRoots[strings.SplitN(f.Name, "/", 2)[0]] && !skipped(f.Name, s.Opt) && s.inScope(f.Name) {
+		if snapRoots[strings.SplitN(f.Name, "/", 2)[0]] && !skipped(f.Name, s.Opt) && s.inScope(f.Name) &&
+			!(IsKeybindFile(f.Name) && f.UncompressedSize64 == 0) { // an empty one never replaces real keybindings
 			chosen = append(chosen, f)
 		}
 	}
@@ -834,6 +855,9 @@ func (s *Session) doRestore(snapshot string) error {
 		}
 		if leftOutAddon(arc, manifest.Addons) {
 			continue // the backup was made with only some addons; leave the others alone
+		}
+		if IsKeybindFile(arc) {
+			continue // keybindings are never removed: a backup without them would leave none
 		}
 		if snapRoots[strings.SplitN(arc, "/", 2)[0]] && !wanted[arc] {
 			removals = append(removals, arc)

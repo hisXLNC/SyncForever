@@ -161,6 +161,7 @@ func sameSwitches(a, b Options) bool {
 		return false
 	}
 	a.Keep, b.Keep, a.Main, b.Main, a.Addons, b.Addons, a.Every, b.Every = 0, 0, "", "", nil, nil, "", ""
+	a.Pace, b.Pace = "", ""
 	return reflect.DeepEqual(a, b)
 }
 
@@ -209,6 +210,13 @@ func (s *Session) Sync(prefer string) error {
 			return s.doRestore(latest)
 		}
 		choice := prefer
+		if due, next := s.backupDue(time.Now()); s.Auto && choice == "" && !due {
+			// Changes held back on this PC and new ones in the cloud: don't interrupt the player
+			// now; they choose when this PC's next backup is due, or with Sync now.
+			s.say("Another PC backed up changes, and this PC has changes of its own that aren't backed up yet. "+
+				"You'll be asked which to keep when this PC's next backup is due (%s), or use Sync now.", next)
+			return nil
+		}
 		if choice == "" {
 			choice, err = s.Ask(fmt.Sprintf("Both this PC and the cloud have changes. The newest cloud backup is from "+
 				"%s, made %s (%s).", manifest.PC, WhenText(manifest.Time), HumanAge(manifest.Time)),
@@ -227,6 +235,9 @@ func (s *Session) Sync(prefer string) error {
 		}
 		s.say("Nothing changed.")
 	case needsBackup:
+		if due, next := s.backupDue(time.Now()); s.Auto && !due {
+			return s.heldBack(next)
+		}
 		return s.doBackup(now)
 	case digest == "" && latest == "":
 		return errf("Nothing to sync yet: no settings on this PC and no backups in the cloud folder. " +
@@ -260,6 +271,9 @@ func (s *Session) syncWithMain(st state, now *picture, latest string) error {
 			}
 			s.say("Already up to date. This is the main PC, so your other PCs take their settings from it.")
 			return nil
+		}
+		if due, next := s.backupDue(time.Now()); s.Auto && !due {
+			return s.heldBack(next)
 		}
 		return s.doBackup(now)
 	}
@@ -692,6 +706,10 @@ type Status struct {
 	Main         string   `json:"main"`    // the PC all the others take their settings from, or ""
 	IsMain       bool     `json:"is_main"` // this PC is the main PC
 	PCs          []string `json:"pcs"`     // this PC and every PC with a backup
+	Pace         string   `json:"pace"`    // how often a backup is made by itself: "", "day" or "week"
+	// NextBackup words when this PC's changes are next backed up by themselves ("tomorrow"),
+	// when they are being kept on the PC until then; "" otherwise.
+	NextBackup string `json:"next_backup"`
 }
 
 func (s *Session) Status() (Status, error) {
@@ -735,6 +753,12 @@ func (s *Session) Status() (Status, error) {
 		}
 	} else if out.IsMain {
 		out.LocalChanged = digest != ""
+	}
+	out.Pace = s.Opt.Pace
+	if out.LocalChanged && !s.Follows() {
+		if due, next := s.backupDue(time.Now()); !due {
+			out.NextBackup = next
+		}
 	}
 	return out, nil
 }
@@ -815,6 +839,7 @@ func (s *Session) PrintOptions() error {
 	}
 	s.say("  %-15s how many backups to keep", "keep")
 	s.say("  %-15s how often a backup is kept: sync, hour, day or week (now: %s)", "backup-every", EveryLabel(s.Opt.Every))
+	s.say("  %-15s how often to back up by itself: close, day or week (now: %s)", "backup-pace", PaceText(s.Opt.Pace))
 	s.say("Change with:  set addon-settings off   |   set sound on   |   set keep 14")
 	s.say("Only some addons:  set addons-only Bartender4,Details,DBM   (or: set addons-only all)")
 	s.say("These apply to every PC (stored with the backups in %s).", s.StorageLabel())
@@ -833,8 +858,10 @@ func (s *Session) Set(name, value string) error {
 		return s.SetAddons(strings.Split(value, ","))
 	}
 	switch strings.ToLower(name) {
-	case "backup-every", "every", "backups", "how-often", "frequency":
+	case "backup-every", "every", "backups", "frequency":
 		return s.SetEvery(value)
+	case "backup-pace", "pace", "how-often", "back-up":
+		return s.SetPace(value)
 	case "keep-local", "local-keep", "keeplocal", "local":
 		count, err := strconv.Atoi(strings.TrimSpace(value))
 		if err != nil {
@@ -1101,13 +1128,18 @@ func (s *Session) Play(prefer string, waitOnly, noLaunch bool) error {
 			return errf("Stopped waiting. Your settings will be backed up at the next sync.")
 		}
 	}
-	s.say("Game closed. Backing up...")
+	if s.Opt.Pace == "" {
+		s.say("Game closed. Backing up...")
+	} else {
+		s.say("Game closed. Syncing...")
+	}
 	if s.usesWebDAV() {
 		if err := s.remotePull(false); err != nil {
 			return err
 		}
 		s.Opt, _ = loadOptions(s.optionsFile())
 	}
+	s.Auto = true // the player didn't ask for this backup: make it only when one is due
 	return s.Sync(prefer)
 }
 
@@ -1318,6 +1350,7 @@ type Args struct {
 	Only     string // restore: only these parts, e.g. "addon-settings,sound"
 	Addons   string // restore: only these addons, e.g. "DBM,ElvUI"
 	DryRun   bool   // restore: only say what would change
+	Auto     bool   // sync: not asked for by the player, so it backs up only when one is due
 }
 
 // Commands are the names Run understands.
@@ -1338,6 +1371,7 @@ func (a *App) Run(command string, args Args) error {
 	}
 	switch command {
 	case "sync":
+		s.Auto = args.Auto
 		err = s.Sync(args.Prefer)
 	case "play":
 		err = s.Play(args.Prefer, false, args.NoLaunch)

@@ -42,6 +42,8 @@ Start it without a command to open the window. Commands:
              on a PC several people play on:  set account <your WoW account>  (or: set account everyone)
              one PC all the others take their settings from:  set main this  (or a PC's name, or: set main none)
              only some addons:  set addons-only Bartender4,Details,DBM  (or: set addons-only all)
+             how often to back up by itself:  set backup-pace close|day|week  (sync always backs up)
+             how often a backup is kept:  set backup-every sync|hour|day|week
   keep       how many backups to keep in the cloud, for every PC:  keep 3
              and on this PC too, apart from the cloud:  set keep-local 7  (0 keeps none)
   setup      set up this PC from the terminal (setup --help lists the choices)
@@ -402,7 +404,8 @@ func run(args []string) error {
 	case "set":
 		if len(rest) != 2 {
 			return &core.SyncError{Msg: "Use:  set <" + strings.Join(core.OptionNames, " | ") + "> on|off   or   set keep <number>   or   set keep-local <number>" +
-				"   or   set account <your WoW account>|everyone   or   set main this|<PC name>|none   or   set addons-only <addon,addon,...>|all"}
+				"   or   set account <your WoW account>|everyone   or   set main this|<PC name>|none   or   set addons-only <addon,addon,...>|all" +
+				"   or   set backup-pace close|day|week   or   set backup-every sync|hour|day|week"}
 		}
 		a.Option, a.Value = rest[0], rest[1]
 	case "keep":

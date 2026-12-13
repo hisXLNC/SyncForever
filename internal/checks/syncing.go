@@ -501,6 +501,7 @@ func All() []Check {
 	second := "A second place for backups"
 	addons := "Only some addons"
 	every := "How often a backup is kept"
+	pace := "How often to back up"
 	return []Check{
 		{shared, "only my account's settings are brought in", onlyMyAccountIsBroughtIn},
 		{shared, "other people playing makes no backup", otherPeoplePlayingMakesNoBackup},
@@ -535,6 +536,11 @@ func All() []Check {
 		{every, "every sync keeps every backup, and choosing tidies at once", everySyncKeepsEveryBackup},
 		{every, "one a day applies on the PC and in the second place too", onePerDayAppliesOnThePCAndTheSecondPlaceToo},
 		{every, "one a day reaches the NAS", onePerDayReachesTheNAS},
+		{pace, "once a day keeps changes on the PC until a backup is due", onceADayKeepsChangesOnThePCUntilDue},
+		{pace, "a backup is made when the next one is due", aBackupIsMadeWhenTheNextOneIsDue},
+		{pace, "kept changes and new backups don't interrupt the player", heldChangesAndNewBackupsDontInterrupt},
+		{pace, "every time the game closes is still the usual", everyTimeTheGameClosesIsStillTheUsual},
+		{safe, "an empty keybindings file never replaces real ones", emptyKeybindsNeverReplaceRealOnes},
 		{running, "every command refuses while the game runs", everyCommandRefusesWhileGameRuns},
 		{running, "refuses when it cannot tell whether the game runs", refusesWhenItCannotTell},
 		{running, "there is no override", thereIsNoOverride},

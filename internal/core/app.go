@@ -170,6 +170,9 @@ type Options struct {
 	// Every is how often a backup is kept: "" for every sync, or "hour", "day" or "week", when a
 	// later backup from the same PC in the same period replaces the earlier one.
 	Every string
+	// Pace is how often a backup is made by itself: "" every time the game closes, "day" or
+	// "week" at most once a day or week. In between, changes stay on the PC. Sync now always backs up.
+	Pace string
 }
 
 // The switches, by the name used with the 'set' command, in display order.
@@ -277,6 +280,11 @@ func loadOptions(path string) (Options, bool) {
 					opt.Every = every
 				}
 			}
+			if key == "backup_pace" {
+				if pace, err := CheckPace(v); err == nil {
+					opt.Pace = pace
+				}
+			}
 		case []any:
 			if key == "addons_only" {
 				var names []string
@@ -307,6 +315,9 @@ func saveOptions(path string, o Options) error {
 	}
 	if o.Every != "" {
 		out["backup_every"] = o.Every
+	}
+	if o.Pace != "" {
+		out["backup_pace"] = o.Pace
 	}
 	return writeJSON(path, out)
 }

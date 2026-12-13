@@ -116,6 +116,7 @@ Everything in the window is also available from a terminal. On Windows, download
 | `set addon-settings off` | Choose what to sync (see below). |
 | `set main this` | Make this PC the main PC, the one all your other PCs take their settings from (see below). `set main Desktop` picks another PC by name; `set main none` turns it off. |
 | `set addons-only Bartender4,DBM` | Sync only these addons (see below). `set addons-only all` syncs every addon again. |
+| `set backup-pace day` | Back up by itself at most once a day (or `week`, or `close` for every time the game closes). Changes wait on the PC until then; `sync` always backs up. |
 | `set backup-every day` | Keep one backup per day from each PC (or `hour`, `week`, or `sync` for every sync). Syncing still happens right away. |
 | `set keep-local 7` | Also keep the newest 7 of this PC's backups on this PC, apart from the cloud. `keep 3` sets the number kept in the cloud. |
 | `set account 12345678#1` | On a PC several people play on, sync only your WoW account (see below). `set account everyone` goes back to the whole settings folder. |
@@ -165,6 +166,14 @@ Under "What to sync", **How often a backup is kept** (`set backup-every day`) ch
 - Syncing always happens right away, whichever you choose: your other PCs still get your settings at their next sync.
 - With one per day, a later backup from the same PC on the same day replaces that day's earlier one. So the backups kept stretch back over days, not just over your last few syncs. Each PC keeps its own backup of the day.
 - It applies in the cloud, to the copies kept on this PC and in the second place. Choosing it tidies the cloud and this PC's copies straight away.
+
+**How often to back up** (`set backup-pace day`) chooses when SyncForever backs up by itself after the game closes: **When the game closes** (the default), **Once a day** or **Once a week**. It applies to every PC.
+
+- In between, your changes stay on the PC. Home says when they're next backed up, and your other PCs get them then.
+- **Sync now** always backs up straight away.
+- If another PC backed up in the meantime, nothing is replaced while your changes wait. You're asked which to keep when this PC's next backup is due, or when you press Sync now.
+
+Keybindings (`bindings-cache.wtf`, under Game caches) are protected: an empty keybindings file is never backed up, and a restore never removes your keybindings.
 
 Then you choose two numbers:
 
